@@ -3,6 +3,7 @@ import { createBackdrop } from './backdrop.js';
 import { createFlower } from './flower.js';
 import { qualityFor } from './field.js';
 import { createMeteorLayer } from './meteors.js';
+import { createNebula } from './nebula.js';
 import { createParticleLayer } from './particles.js';
 
 const PIXEL_BUDGET = 9_000_000;
@@ -19,11 +20,19 @@ export function createCosmicScene(canvas) {
   if (!ctx) return null;
 
   const backdrop = createBackdrop();
+  const nebula = createNebula();
   const particles = createParticleLayer();
   const meteors = createMeteorLayer();
   const flower = createFlower();
 
-  const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+  /* Foreground pointer (mouse / touch): parallax, flower tilt, local particle response. */
+  const pointer = { x: 0, y: 0, targetX: 0, targetY: 0, active: false, presence: 0 };
+  /* Device tilt (mobile): steering for the sky only, when supported and permitted. */
+  const tilt = { x: 0, y: 0, targetX: 0, targetY: 0, active: false };
+  /* Resolved background steering: user input plus a slow autonomous drift. */
+  const drift = { x: 0, y: 0 };
+  const cursor = { x: 0, y: 0, power: 0, reach: 0, pull: 0 };
+
   let width = 0;
   let height = 0;
   let dpr = 0;
@@ -61,6 +70,7 @@ export function createCosmicScene(canvas) {
 
     quality = qualityFor(width, height);
     backdrop.resize(width, height, dpr, quality);
+    nebula.resize(width, height);
     particles.resize(width, height, quality);
     meteors.resize(width, height);
     flower.resize(width, height, dpr, quality);
@@ -68,9 +78,16 @@ export function createCosmicScene(canvas) {
     return true;
   }
 
-  function setPointer(x, y) {
+  function setPointer(x, y, active = true) {
     pointer.targetX = clamp(x, -1, 1);
     pointer.targetY = clamp(y, -1, 1);
+    pointer.active = active !== false;
+  }
+
+  function setOrientation(x, y) {
+    tilt.targetX = clamp(x, -1, 1);
+    tilt.targetY = clamp(y, -1, 1);
+    tilt.active = true;
   }
 
   function render(time, dt = 0, reduceMotion = false) {
@@ -81,21 +98,57 @@ export function createCosmicScene(canvas) {
       pointer.y = 0;
       pointer.targetX = 0;
       pointer.targetY = 0;
+      pointer.active = false;
+      pointer.presence = 0;
+      tilt.x = 0;
+      tilt.y = 0;
+      tilt.targetX = 0;
+      tilt.targetY = 0;
+      tilt.active = false;
+      drift.x = 0;
+      drift.y = 0;
+      cursor.x = 0;
+      cursor.y = 0;
+      cursor.power = 0;
     } else {
-      const ease = 1 - Math.exp(-Math.max(0, dt) * 4.2);
+      const step = Math.max(0, dt);
+      const ease = 1 - Math.exp(-step * 4.2);
       pointer.x += (pointer.targetX - pointer.x) * ease;
       pointer.y += (pointer.targetY - pointer.y) * ease;
+      pointer.presence +=
+        ((pointer.active ? 1 : 0) - pointer.presence) * (1 - Math.exp(-step * 5.2));
+
+      const easeTilt = 1 - Math.exp(-step * 2.8);
+      tilt.x += (tilt.targetX - tilt.x) * easeTilt;
+      tilt.y += (tilt.targetY - tilt.y) * easeTilt;
+
+      /* Slow Lissajous drift keeps the sky breathing when nobody is steering. */
+      const autoX = Math.sin(time * 0.083) * 0.3 + Math.sin(time * 0.029 + 1.4) * 0.1;
+      const autoY = Math.cos(time * 0.067 + 0.6) * 0.24 + Math.cos(time * 0.023 + 2.1) * 0.08;
+      const steerX = pointer.active ? pointer.x : tilt.active ? tilt.x * 0.9 : 0;
+      const steerY = pointer.active ? pointer.y : tilt.active ? tilt.y * 0.9 : 0;
+      const autoWeight = pointer.active || tilt.active ? 0.7 : 1;
+      drift.x = steerX + autoX * autoWeight;
+      drift.y = steerY + autoY * autoWeight;
+
+      const sizeScale = quality.scale;
+      cursor.x = (pointer.x * 0.5 + 0.5) * width;
+      cursor.y = (pointer.y * 0.5 + 0.5) * height;
+      cursor.power = pointer.presence;
+      cursor.reach = 175 * sizeScale;
+      cursor.pull = 22 * sizeScale;
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    backdrop.draw(ctx, time, pointer.x, pointer.y);
-    particles.draw(ctx, time, pointer.x, pointer.y);
+    backdrop.draw(ctx, time, drift.x, drift.y);
+    nebula.draw(ctx, time, drift.x, drift.y);
+    particles.draw(ctx, time, drift.x, drift.y, cursor);
     if (!reduceMotion) meteors.draw(ctx, width, height, time);
     flower.draw(ctx, time, pointer.x, pointer.y);
   }
 
-  return { resize, render, setPointer };
+  return { resize, render, setPointer, setOrientation };
 }

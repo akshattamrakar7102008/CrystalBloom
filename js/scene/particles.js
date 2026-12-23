@@ -1,5 +1,6 @@
-import { createRng, wrap01 } from '../core/random.js';
+import { clamp, createRng, wrap01 } from '../core/random.js';
 import { samplePoint } from './field.js';
+import { COLORS, rgba } from './palette.js';
 import {
   crystalSprite,
   dotSprite,
@@ -9,6 +10,18 @@ import {
 } from './sprites.js';
 
 const TAU = Math.PI * 2;
+const MAX_LINKS_PER_NODE = 2;
+const LINK_TINTS = ['ice', 'ice', 'blue', 'lavender', 'white'];
+
+/** Random drift vector: every mote gets its own speed and heading. */
+function driftVelocity(rng, speedMin, speedMax, verticalBias = 0) {
+  const speed = speedMin + Math.pow(rng(), 1.5) * (speedMax - speedMin);
+  const angle = rng() * TAU;
+  return {
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed * 0.72 + verticalBias,
+  };
+}
 
 function buildBokeh(quality) {
   const rng = createRng(0xb04ce4);
@@ -49,24 +62,67 @@ function buildDust(quality) {
 
   for (let i = 0; i < count; i += 1) {
     const point = samplePoint(rng, { ambientWeight: 0.16, stageStrength: 0.94 });
+    const drift = driftVelocity(rng, 0.0007, 0.0042, -0.00018);
 
     particles.push({
       x: point.x,
       y: point.y,
-      vx: (rng() - 0.5) * 0.003,
-      vy: (rng() - 0.5) * 0.0016 - 0.0002,
+      vx: drift.vx,
+      vy: drift.vy,
       size: 2.2 + Math.pow(rng(), 2.3) * 4.0,
       alpha: 0.32 + Math.pow(rng(), 1.2) * 0.58,
-      speed: 0.75 + rng() * 1.85,
+      speed: 0.62 + rng() * 2.1,
       phase: rng() * TAU,
+      harmonic: 0.28 + rng() * 0.2,
+      harmonicPhase: rng() * TAU,
+      twinkleFloor: 0.2 + rng() * 0.22,
+      twinkleSharp: 1.2 + rng() * 1.5,
       sway: 2.5 + rng() * 7.5,
-      swaySpeed: 0.2 + rng() * 0.35,
+      swaySpeed: 0.18 + rng() * 0.4,
       depth: 0.2 + rng() * 0.75,
       sprite: dotSprite(point.tintKey),
     });
   }
 
   return particles;
+}
+
+/** Brighter motes that occasionally stitch together into faint constellations. */
+function buildLinks(quality) {
+  const rng = createRng(0x11f2a7);
+  const count = Math.max(20, Math.round(62 * quality.areaFactor));
+  const nodes = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const point = samplePoint(rng, { ambientWeight: 0.34, stageStrength: 1 });
+    const depth = 0.3 + rng() * 0.65;
+    const drift = driftVelocity(rng, 0.0006, 0.003, -0.00012);
+    const tint = LINK_TINTS[Math.floor(rng() * LINK_TINTS.length)];
+
+    nodes.push({
+      x: point.x,
+      y: point.y,
+      vx: drift.vx * (0.7 + depth * 0.5),
+      vy: drift.vy * (0.7 + depth * 0.5),
+      size: (5.2 + Math.pow(rng(), 1.9) * 5.6) * quality.scale,
+      alpha: 0.44 + rng() * 0.34,
+      speed: 0.4 + rng() * 1.2,
+      phase: rng() * TAU,
+      harmonicPhase: rng() * TAU,
+      sway: (1.6 + rng() * 4.2) * quality.scale,
+      swaySpeed: 0.08 + rng() * 0.13,
+      depth,
+      tint,
+      color: COLORS[tint === 'white' ? 'ice' : tint],
+      sprite: dotSprite(tint),
+      /* Reused scratch values for the current frame. */
+      px: 0,
+      py: 0,
+      pa: 0,
+    });
+  }
+
+  return nodes;
 }
 
 function buildStars(quality) {
@@ -82,14 +138,20 @@ function buildStars(quality) {
       quality.scale * (7.2 + Math.pow(rng(), 2.3) * 20.5),
     );
     const hasFlare = rng() < (warm ? 0.42 : 0.24);
+    const surgeRoll = rng();
 
     particles.push({
       x: point.x,
       y: point.y,
       size,
-      alpha: 0.68 + Math.pow(rng(), 0.8) * 0.32,
-      speed: 0.55 + rng() * 1.65,
+      alpha: 0.62 + Math.pow(rng(), 0.8) * 0.36,
+      speed: 0.42 + rng() * 1.9,
       phase: rng() * TAU,
+      harmonic: 0.2 + rng() * 0.26,
+      harmonicPhase: rng() * TAU,
+      twinkleFloor: 0.16 + rng() * 0.3,
+      twinkleSharp: 1.3 + rng() * 2,
+      surge: surgeRoll < 0.3 ? 0.16 + rng() * 0.24 : 0,
       sway: 1.5 + rng() * 3.5,
       swaySpeed: 0.08 + rng() * 0.12,
       depth: 0.4 + rng() * 0.6,
@@ -114,14 +176,18 @@ function buildCrystals(quality) {
     const point = samplePoint(rng, { ambientWeight: 0.09, stageStrength: 0.97 });
     const tint = tints[Math.floor(rng() * tints.length)];
     const variant = Math.floor(rng() * 3);
+    const drift = driftVelocity(rng, 0.0004, 0.0015, -0.00008);
 
     particles.push({
       x: point.x,
       y: point.y,
+      vx: drift.vx,
+      vy: drift.vy,
       size: Math.max(12, quality.scale * (19 + Math.pow(rng(), 1.55) * 28)),
       alpha: 0.55 + rng() * 0.4,
       speed: 0.7 + rng() * 1.1,
       phase: rng() * TAU,
+      harmonicPhase: rng() * TAU,
       rotation: rng() * TAU,
       wobble: 0.12 + rng() * 0.28,
       wobbleSpeed: 0.1 + rng() * 0.13,
@@ -136,37 +202,84 @@ function buildCrystals(quality) {
 
 /**
  * Living layer: soft nebula bokeh, drifting star dust, twinkling hero stars,
- * and slowly turning crystal sparkles. Everything composites additively.
+ * slowly turning crystal sparkles, and dynamic constellation threads between
+ * nearby motes. Everything composites additively.
  */
 export function createParticleLayer() {
   let width = 0;
   let height = 0;
   let bokeh = [];
   let dust = [];
+  let links = [];
   let stars = [];
   let crystals = [];
+
+  let linkDist = 120;
+  let linkWidth = 0.8;
+  let linkNearestA = null;
+  let linkNearestB = null;
+  let linkDegree = null;
+
+  /* Shared scratch output for the cursor response, keeping the frame loop allocation-free. */
+  let offsetX = 0;
+  let offsetY = 0;
 
   function resize(nextWidth, nextHeight, quality) {
     width = nextWidth;
     height = nextHeight;
     bokeh = buildBokeh(quality);
     dust = buildDust(quality);
+    links = buildLinks(quality);
     stars = buildStars(quality);
     crystals = buildCrystals(quality);
+
+    linkDist = clamp(Math.min(width, height) * 0.13, 78, 136);
+    linkWidth = clamp(Math.min(width, height) / 860, 0.62, 1.05);
+    linkNearestA = new Int16Array(links.length);
+    linkNearestB = new Int16Array(links.length);
+    linkDegree = new Uint8Array(links.length);
+  }
+
+  /**
+   * Gentle attraction with a hint of swirl for particles inside the cursor's
+   * reach. The result is written to offsetX / offsetY.
+   */
+  function cursorOffset(x, y, cursor) {
+    offsetX = 0;
+    offsetY = 0;
+    if (!cursor || cursor.power <= 0.001) return;
+
+    const dx = cursor.x - x;
+    const dy = cursor.y - y;
+    const reach = cursor.reach;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= reach * reach || d2 < 0.0004) return;
+
+    const d = Math.sqrt(d2);
+    const falloff = 1 - d / reach;
+    const pull = falloff * falloff * cursor.power * cursor.pull;
+    const toward = pull / d;
+    const swirl = toward * 0.3;
+    offsetX = dx * toward - dy * swirl;
+    offsetY = dy * toward + dx * swirl;
   }
 
   function drawBokeh(ctx, time, pointerX, pointerY) {
     for (const particle of bokeh) {
+      const a = time * particle.swaySpeed + particle.phase;
+      const b = a * 0.83 + particle.phase * 0.3;
       const x =
         particle.x * width +
-        Math.sin(time * particle.swaySpeed + particle.phase) * particle.swayX +
-        pointerX * 20 * particle.depth;
+        (Math.sin(a) + Math.sin(a * 0.43 + 1.7) * 0.42) * particle.swayX +
+        pointerX * 34 * particle.depth;
       const y =
         particle.y * height +
-        Math.cos(time * particle.swaySpeed * 0.83 + particle.phase * 1.3) *
-          particle.swayY +
-        pointerY * 15 * particle.depth;
-      const pulse = 0.82 + 0.18 * Math.sin(time * particle.pulseSpeed + particle.phase * 0.7);
+        (Math.cos(b) + Math.sin(b * 0.47 + 1.1) * 0.4) * particle.swayY +
+        pointerY * 23 * particle.depth;
+      const pulse =
+        0.8 +
+        0.14 * Math.sin(time * particle.pulseSpeed + particle.phase * 0.7) +
+        0.06 * Math.sin(time * particle.pulseSpeed * 0.53 + particle.phase * 1.9);
 
       ctx.globalAlpha = particle.alpha * pulse;
       ctx.drawImage(
@@ -179,22 +292,27 @@ export function createParticleLayer() {
     }
   }
 
-  function drawDust(ctx, time, pointerX, pointerY) {
+  function drawDust(ctx, time, pointerX, pointerY, cursor) {
     for (const particle of dust) {
       const nx = wrap01(
-        particle.x + time * particle.vx + (pointerX * 11 * particle.depth) / width,
+        particle.x + time * particle.vx + (pointerX * 17 * particle.depth) / width,
       );
       const ny = wrap01(
-        particle.y + time * particle.vy + (pointerY * 8 * particle.depth) / height,
+        particle.y + time * particle.vy + (pointerY * 12 * particle.depth) / height,
       );
-      const x =
+      let x =
         nx * width +
         Math.sin(time * particle.swaySpeed + particle.phase) * particle.sway;
-      const y =
+      let y =
         ny * height +
         Math.cos(time * particle.swaySpeed * 0.82 + particle.phase * 1.4) *
           particle.sway *
           0.7;
+
+      cursorOffset(x, y, cursor);
+      x += offsetX;
+      y += offsetY;
+
       const edgeFade = Math.min(
         1,
         nx * 34,
@@ -205,7 +323,12 @@ export function createParticleLayer() {
       if (edgeFade <= 0) continue;
 
       const wave = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
-      const twinkle = 0.3 + 0.7 * Math.pow(wave, 1.6);
+      const second =
+        0.5 + 0.5 * Math.sin(time * particle.speed * 0.47 + particle.harmonicPhase + 1.2);
+      const blend = wave * (1 - particle.harmonic) + second * particle.harmonic;
+      const twinkle =
+        particle.twinkleFloor +
+        (1 - particle.twinkleFloor) * Math.pow(blend, particle.twinkleSharp);
       const alpha = Math.min(1, particle.alpha * twinkle * edgeFade);
 
       ctx.globalAlpha = alpha;
@@ -219,27 +342,174 @@ export function createParticleLayer() {
     }
   }
 
+  function drawLinks(ctx, time, pointerX, pointerY, cursor) {
+    const count = links.length;
+    if (!count) return;
+
+    /* Positions for this frame, including gentle cursor gravity. */
+    for (let i = 0; i < count; i += 1) {
+      const node = links[i];
+      const nx = wrap01(
+        node.x + time * node.vx + (pointerX * 14 * node.depth) / width,
+      );
+      const ny = wrap01(
+        node.y + time * node.vy + (pointerY * 10 * node.depth) / height,
+      );
+      let x = nx * width + Math.sin(time * node.swaySpeed + node.phase) * node.sway;
+      let y =
+        ny * height +
+        Math.cos(time * node.swaySpeed * 0.8 + node.phase * 1.3) * node.sway * 0.7;
+
+      cursorOffset(x, y, cursor);
+      x += offsetX;
+      y += offsetY;
+
+      node.px = x;
+      node.py = y;
+      node.pa = Math.min(1, nx * 30, (1 - nx) * 30, ny * 30, (1 - ny) * 30);
+    }
+
+    /* Two nearest neighbours per mote is plenty for a calm sky. */
+    linkNearestA.fill(-1);
+    linkNearestB.fill(-1);
+    linkDegree.fill(0);
+
+    const maxD2 = linkDist * linkDist;
+    for (let i = 0; i < count; i += 1) {
+      const a = links[i];
+      let bestD = maxD2;
+      let secondD = maxD2;
+      let best = -1;
+      let second = -1;
+
+      for (let j = i + 1; j < count; j += 1) {
+        const b = links[j];
+        const dx = a.px - b.px;
+        const dy = a.py - b.py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD) {
+          secondD = bestD;
+          second = best;
+          bestD = d2;
+          best = j;
+        } else if (d2 < secondD) {
+          secondD = d2;
+          second = j;
+        }
+      }
+
+      linkNearestA[i] = best;
+      linkNearestB[i] = second;
+    }
+
+    /* Delicate glowing threads, capped per node so lines never pile up. */
+    ctx.lineCap = 'round';
+    const hasCursor = cursor && cursor.power > 0.001;
+
+    for (let i = 0; i < count; i += 1) {
+      const a = links[i];
+      for (let slot = 0; slot < 2; slot += 1) {
+        const j = slot === 0 ? linkNearestA[i] : linkNearestB[i];
+        if (j < 0) continue;
+        if (linkDegree[i] >= MAX_LINKS_PER_NODE || linkDegree[j] >= MAX_LINKS_PER_NODE) {
+          continue;
+        }
+
+        const b = links[j];
+        const dx = a.px - b.px;
+        const dy = a.py - b.py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= maxD2) continue;
+
+        const fade = Math.min(a.pa, b.pa);
+        if (fade <= 0.01) continue;
+
+        linkDegree[i] += 1;
+        linkDegree[j] += 1;
+
+        const closeness = 1 - Math.sqrt(d2) / linkDist;
+        const shimmer = 0.72 + 0.28 * Math.sin(time * 0.9 + a.phase + b.phase);
+        let alpha = Math.pow(closeness, 1.3) * fade * shimmer * 0.64;
+
+        if (hasCursor) {
+          const mx = (a.px + b.px) * 0.5 - cursor.x;
+          const my = (a.py + b.py) * 0.5 - cursor.y;
+          const m2 = mx * mx + my * my;
+          const r = cursor.reach;
+          if (m2 < r * r) {
+            const lift = 1 - Math.sqrt(m2) / r;
+            alpha *= 1 + lift * 0.85 * cursor.power;
+          }
+        }
+        if (alpha < 0.016) continue;
+
+        const color = a.tint === 'white' ? b.color : a.color;
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.strokeStyle = rgba(color, Math.min(0.6, alpha * 0.3));
+        ctx.lineWidth = linkWidth * 3;
+        ctx.stroke();
+        ctx.strokeStyle = rgba(color, Math.min(0.72, alpha));
+        ctx.lineWidth = linkWidth;
+        ctx.stroke();
+      }
+    }
+
+    /* The motes themselves. */
+    for (let i = 0; i < count; i += 1) {
+      const node = links[i];
+      if (node.pa <= 0.01) continue;
+
+      const wave = 0.5 + 0.5 * Math.sin(time * node.speed + node.phase);
+      const second =
+        0.5 + 0.5 * Math.sin(time * node.speed * 0.43 + node.harmonicPhase + 0.9);
+      const twinkle =
+        0.34 + 0.66 * Math.pow(wave * 0.68 + second * 0.32, 1.5);
+
+      ctx.globalAlpha = Math.min(1, node.alpha * node.pa * twinkle);
+      ctx.drawImage(
+        node.sprite,
+        node.px - node.size / 2,
+        node.py - node.size / 2,
+        node.size,
+        node.size,
+      );
+    }
+  }
+
   function drawStars(ctx, time, pointerX, pointerY) {
     for (const particle of stars) {
       const x =
         particle.x * width +
         Math.sin(time * particle.swaySpeed + particle.phase * 0.6) * particle.sway +
-        pointerX * 16 * particle.depth;
+        pointerX * 25 * particle.depth;
       const y =
         particle.y * height +
         Math.cos(time * particle.swaySpeed * 0.84 + particle.phase) *
           particle.sway *
           0.7 +
-        pointerY * 12 * particle.depth;
-      const wave = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
-      const twinkle = 0.4 + 0.6 * Math.pow(wave, 2);
+        pointerY * 18 * particle.depth;
+
+      /* Layered harmonics + slower floor give each star its own rhythm. */
+      const w1 = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
+      const w2 =
+        0.5 + 0.5 * Math.sin(time * particle.speed * 0.43 + particle.harmonicPhase + 1.3);
+      const wave = w1 * (1 - particle.harmonic) + w2 * particle.harmonic;
+      let twinkle =
+        particle.twinkleFloor +
+        (1 - particle.twinkleFloor) * Math.pow(wave, particle.twinkleSharp);
+      if (particle.surge > 0) {
+        twinkle += Math.pow(w1, 7) * particle.surge * (0.4 + 0.6 * wave);
+      }
+      twinkle = Math.min(1, twinkle);
 
       if (particle.flareSize > 0) {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(particle.flareRot + Math.sin(time * 0.06 + particle.phase * 0.3) * 0.045);
-        ctx.globalAlpha = Math.min(1, particle.flareAlpha * (0.35 + 0.65 * twinkle));
-        const flareSize = particle.flareSize * (0.92 + 0.08 * twinkle);
+        ctx.globalAlpha = Math.min(1, particle.flareAlpha * (0.3 + 0.7 * twinkle));
+        const flareSize = particle.flareSize * (0.9 + 0.1 * twinkle);
         ctx.drawImage(
           particle.flare,
           -flareSize / 2,
@@ -263,37 +533,45 @@ export function createParticleLayer() {
 
   function drawCrystals(ctx, time, pointerX, pointerY) {
     for (const particle of crystals) {
-      const x =
-        particle.x * width +
-        Math.sin(time * 0.11 + particle.phase) * particle.sway +
-        pointerX * 22 * particle.depth;
+      const nx = wrap01(
+        particle.x + time * particle.vx + (pointerX * 30 * particle.depth) / width,
+      );
+      const ny = wrap01(
+        particle.y + time * particle.vy + (pointerY * 22 * particle.depth) / height,
+      );
+      const edgeFade = Math.min(1, nx * 26, (1 - nx) * 26, ny * 26, (1 - ny) * 26);
+      if (edgeFade <= 0) continue;
+
+      const x = nx * width + Math.sin(time * 0.11 + particle.phase) * particle.sway;
       const y =
-        particle.y * height +
-        Math.cos(time * 0.09 + particle.phase * 1.2) * particle.sway * 0.75 +
-        pointerY * 16 * particle.depth;
+        ny * height +
+        Math.cos(time * 0.09 + particle.phase * 1.2) * particle.sway * 0.75;
       const rotation =
         particle.rotation +
         Math.sin(time * particle.wobbleSpeed + particle.phase * 0.23) * particle.wobble;
       const wave = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
-      const pulse = 0.58 + 0.42 * Math.pow(wave, 1.5);
+      const second =
+        0.5 + 0.5 * Math.sin(time * particle.speed * 0.47 + particle.harmonicPhase + 1.1);
+      const pulse = 0.5 + 0.5 * Math.pow(wave * 0.72 + second * 0.28, 1.5);
       const size = particle.size;
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rotation);
-      ctx.globalAlpha = Math.min(1, particle.alpha * pulse);
+      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * edgeFade);
       ctx.drawImage(particle.sprite, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
   }
 
-  function draw(ctx, time, pointerX, pointerY) {
+  function draw(ctx, time, pointerX, pointerY, cursor = null) {
     if (!width || !height) return;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     drawBokeh(ctx, time, pointerX, pointerY);
-    drawDust(ctx, time, pointerX, pointerY);
+    drawDust(ctx, time, pointerX, pointerY, cursor);
+    drawLinks(ctx, time, pointerX, pointerY, cursor);
     drawStars(ctx, time, pointerX, pointerY);
     drawCrystals(ctx, time, pointerX, pointerY);
     ctx.restore();

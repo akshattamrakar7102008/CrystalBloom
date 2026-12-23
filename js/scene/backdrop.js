@@ -1,4 +1,4 @@
-import { createRng, gaussian } from '../core/random.js';
+import { clamp, createRng, gaussian } from '../core/random.js';
 import { CLOUDS, samplePoint } from './field.js';
 import { COLORS, rgba } from './palette.js';
 
@@ -135,11 +135,14 @@ function paintDust(ctx, width, height, quality) {
 }
 
 /**
- * Bakes the slow-moving celestial environment into one overscan bitmap.
- * Only the twinkling, drifting elements are redrawn each frame.
+ * Bakes the celestial environment into two overscan sheets:
+ *   1. the opaque far nebula / cloud texture,
+ *   2. a transparent sheet of fine star dust.
+ * Keeping them separate lets each drift at its own parallax speed.
  */
 export function createBackdrop() {
-  let layer = null;
+  let farLayer = null;
+  let starLayer = null;
   let width = 0;
   let height = 0;
 
@@ -147,46 +150,72 @@ export function createBackdrop() {
     width = nextWidth;
     height = nextHeight;
 
-    layer = document.createElement('canvas');
-    layer.width = Math.max(1, Math.round(width * dpr));
-    layer.height = Math.max(1, Math.round(height * dpr));
+    farLayer = document.createElement('canvas');
+    farLayer.width = Math.max(1, Math.round(width * dpr));
+    farLayer.height = Math.max(1, Math.round(height * dpr));
 
-    const ctx = layer.getContext('2d', { alpha: false });
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const far = farLayer.getContext('2d', { alpha: false });
+    far.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const base = ctx.createLinearGradient(0, 0, width * 0.82, height);
+    const base = far.createLinearGradient(0, 0, width * 0.82, height);
     base.addColorStop(0, '#040814');
     base.addColorStop(0.36, '#050a18');
     base.addColorStop(0.7, '#030711');
     base.addColorStop(1, '#02040b');
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, width, height);
+    far.fillStyle = base;
+    far.fillRect(0, 0, width, height);
 
-    paintNebula(ctx, width, height);
-    paintCloudTexture(ctx, width, height);
-    paintDust(ctx, width, height, quality);
+    paintNebula(far, width, height);
+    paintCloudTexture(far, width, height);
+
+    starLayer = document.createElement('canvas');
+    starLayer.width = farLayer.width;
+    starLayer.height = farLayer.height;
+
+    const stars = starLayer.getContext('2d');
+    stars.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintDust(stars, width, height, quality);
   }
 
-  function draw(ctx, time, pointerX, pointerY) {
-    if (!layer) return;
-
-    const overscan = 1.06;
+  function blit(ctx, layer, overscan, driftX, driftY) {
     const drawWidth = width * overscan;
     const drawHeight = height * overscan;
     const marginX = (drawWidth - width) / 2;
     const marginY = (drawHeight - height) / 2;
     const maxDriftX = Math.max(0, marginX - 0.5);
     const maxDriftY = Math.max(0, marginY - 0.5);
-    const driftX = Math.sin(time * 0.045) * 4 + pointerX * 5;
-    const driftY = Math.cos(time * 0.037) * 3 + pointerY * 4;
-    const dx = -marginX + Math.max(-maxDriftX, Math.min(maxDriftX, driftX));
-    const dy = -marginY + Math.max(-maxDriftY, Math.min(maxDriftY, driftY));
+    const dx = -marginX + clamp(driftX, -maxDriftX, maxDriftX);
+    const dy = -marginY + clamp(driftY, -maxDriftY, maxDriftY);
+
+    ctx.drawImage(layer, dx, dy, drawWidth, drawHeight);
+  }
+
+  function draw(ctx, time, pointerX, pointerY) {
+    if (!farLayer || !starLayer) return;
 
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(layer, dx, dy, drawWidth, drawHeight);
+
+    /* Far nebula and baked clouds: slow breathing drift, barely answers the cursor. */
+    blit(
+      ctx,
+      farLayer,
+      1.06,
+      Math.sin(time * 0.045) * 4 + pointerX * 7,
+      Math.cos(time * 0.037) * 3 + pointerY * 5,
+    );
+
+    /* Mid-distance baked star dust: noticeably stronger parallax than the nebula. */
+    blit(
+      ctx,
+      starLayer,
+      1.06,
+      Math.sin(time * 0.031 + 1.2) * 3.2 + pointerX * 15,
+      Math.cos(time * 0.027 + 0.5) * 2.4 + pointerY * 11,
+    );
+
     ctx.restore();
   }
 

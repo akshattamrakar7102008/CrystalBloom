@@ -34,6 +34,8 @@ body {
   inset: 0;
   overflow: hidden;
   isolation: isolate;
+  /* Let touch drags steer the sky instead of being claimed by scroll/zoom gestures. */
+  touch-action: none;
 }
 
 .cosmos::before {
@@ -55,6 +57,7 @@ body {
   height: 100%;
   opacity: 0;
   transition: opacity 1.8s var(--ease-out-cinematic);
+  touch-action: none;
 }
 
 html.is-ready .cosmos__canvas {

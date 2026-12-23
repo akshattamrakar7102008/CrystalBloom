@@ -12,6 +12,8 @@ const ICE = [214, 240, 255];
 const REFLECTION_SQUASH = 0.45;
 const HALF_EXTENT = 1.11;
 const HORIZON_OFFSET = 1.06;
+/* The approved bloom, composed at ~85% so the sky around it can breathe. */
+const SIZE_SCALE = 0.85;
 
 /*
  * Five overlapping whorls, drawn back to front. Every petal is rooted at the
@@ -623,7 +625,7 @@ export function createFlower() {
     quality = nextQuality;
 
     cx = width * 0.5;
-    radius = Math.min(width * 0.41, height * 0.31);
+    radius = Math.min(width * 0.41, height * 0.31) * SIZE_SCALE;
     halfExtent = radius * HALF_EXTENT;
 
     /* Keep the whole bloom and its mirror image inside the viewport. */
