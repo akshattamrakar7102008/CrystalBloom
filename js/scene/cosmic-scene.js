@@ -1,5 +1,6 @@
 import { clamp } from '../core/random.js';
 import { createBackdrop } from './backdrop.js';
+import { createFlower } from './flower.js';
 import { qualityFor } from './field.js';
 import { createMeteorLayer } from './meteors.js';
 import { createParticleLayer } from './particles.js';
@@ -20,6 +21,7 @@ export function createCosmicScene(canvas) {
   const backdrop = createBackdrop();
   const particles = createParticleLayer();
   const meteors = createMeteorLayer();
+  const flower = createFlower();
 
   const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
   let width = 0;
@@ -61,6 +63,7 @@ export function createCosmicScene(canvas) {
     backdrop.resize(width, height, dpr, quality);
     particles.resize(width, height, quality);
     meteors.resize(width, height);
+    flower.resize(width, height, dpr, quality);
 
     return true;
   }
@@ -91,6 +94,7 @@ export function createCosmicScene(canvas) {
     backdrop.draw(ctx, time, pointer.x, pointer.y);
     particles.draw(ctx, time, pointer.x, pointer.y);
     if (!reduceMotion) meteors.draw(ctx, width, height, time);
+    flower.draw(ctx, time, pointer.x, pointer.y);
   }
 
   return { resize, render, setPointer };

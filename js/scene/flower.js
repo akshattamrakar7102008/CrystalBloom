@@ -1,0 +1,894 @@
+import { COLORS, rgba } from './palette.js';
+import { createRng } from '../core/random.js';
+
+const TAU = Math.PI * 2;
+
+const WHITE = [255, 255, 255];
+const PINK = [255, 152, 198];
+const ROSE = [255, 112, 178];
+const PEACH = [255, 224, 236];
+const ICE = [214, 240, 255];
+
+const REFLECTION_SQUASH = 0.45;
+const HALF_EXTENT = 1.11;
+const HORIZON_OFFSET = 1.06;
+
+/*
+ * Five overlapping whorls, drawn back to front. Every petal is rooted at the
+ * heart of the flower, so neighbouring petals interleave heavily and the
+ * silhouette reads as one continuous crystal bloom rather than a ring of
+ * separate glass wedges.
+ */
+const RINGS = [
+  {
+    name: 'guard',
+    count: 8,
+    offset: 0,
+    length: 1.0,
+    width: 0.36,
+    opacity: 0.86,
+    sway: 0.011,
+    phase: 0.0,
+    palette: {
+      light: [82, 138, 246],
+      dark: [34, 64, 166],
+      edge: [208, 236, 255],
+      base: [255, 188, 224],
+    },
+  },
+  {
+    name: 'outer',
+    count: 8,
+    offset: TAU / 16,
+    length: 0.885,
+    width: 0.37,
+    opacity: 0.9,
+    sway: 0.012,
+    phase: 0.65,
+    palette: {
+      light: [122, 180, 255],
+      dark: [48, 96, 224],
+      edge: [226, 244, 255],
+      base: [255, 196, 230],
+    },
+  },
+  {
+    name: 'mid',
+    count: 8,
+    offset: 0,
+    length: 0.76,
+    width: 0.38,
+    opacity: 0.93,
+    sway: 0.013,
+    phase: 1.3,
+    palette: {
+      light: [164, 214, 255],
+      dark: [76, 136, 244],
+      edge: [238, 249, 255],
+      base: [255, 206, 234],
+    },
+  },
+  {
+    name: 'inner',
+    count: 8,
+    offset: TAU / 16,
+    length: 0.635,
+    width: 0.39,
+    opacity: 0.95,
+    sway: 0.014,
+    phase: 1.95,
+    palette: {
+      light: [198, 234, 255],
+      dark: [112, 178, 252],
+      edge: [246, 252, 255],
+      base: [255, 216, 238],
+    },
+  },
+  {
+    name: 'heart',
+    count: 8,
+    offset: 0,
+    length: 0.505,
+    width: 0.42,
+    opacity: 0.97,
+    sway: 0.015,
+    phase: 2.6,
+    palette: {
+      light: [218, 243, 255],
+      dark: [138, 200, 255],
+      edge: [255, 255, 255],
+      base: [255, 224, 242],
+    },
+  },
+];
+
+function surface(width, height = width) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return canvas;
+}
+
+function mix(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function drawSparkle(ctx, x, y, radius, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = rgba(WHITE, alpha);
+  ctx.beginPath();
+  ctx.moveTo(0, -radius);
+  ctx.quadraticCurveTo(radius * 0.12, -radius * 0.12, radius, 0);
+  ctx.quadraticCurveTo(radius * 0.12, radius * 0.12, 0, radius);
+  ctx.quadraticCurveTo(-radius * 0.12, radius * 0.12, -radius, 0);
+  ctx.quadraticCurveTo(-radius * 0.12, -radius * 0.12, 0, -radius);
+  ctx.fill();
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Petal painting                                                    */
+/* ------------------------------------------------------------------ */
+
+function outlinePath(ctx, W, L) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-0.44 * W, -0.08 * L, -0.96 * W, -0.30 * L, -W, -0.56 * L);
+  ctx.bezierCurveTo(-1.03 * W, -0.78 * L, -0.72 * W, -0.91 * L, -0.30 * W, -0.965 * L);
+  ctx.bezierCurveTo(-0.13 * W, -0.988 * L, -0.06 * W, -L, 0, -L);
+  ctx.bezierCurveTo(0.06 * W, -L, 0.13 * W, -0.988 * L, 0.30 * W, -0.965 * L);
+  ctx.bezierCurveTo(0.72 * W, -0.91 * L, 1.03 * W, -0.78 * L, W, -0.56 * L);
+  ctx.bezierCurveTo(0.96 * W, -0.30 * L, 0.44 * W, -0.08 * L, 0, 0);
+  ctx.closePath();
+}
+
+function centralFacetPath(ctx, W, L) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-0.06 * W, -0.12 * L, -0.32 * W, -0.31 * L, -0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(-0.46 * W, -0.76 * L, -0.26 * W, -0.90 * L, 0, -0.975 * L);
+  ctx.bezierCurveTo(0.26 * W, -0.90 * L, 0.46 * W, -0.76 * L, 0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(0.32 * W, -0.31 * L, 0.06 * W, -0.12 * L, 0, 0);
+  ctx.closePath();
+}
+
+function leftWingPath(ctx, W, L) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-0.44 * W, -0.08 * L, -0.96 * W, -0.30 * L, -W, -0.56 * L);
+  ctx.bezierCurveTo(-1.03 * W, -0.78 * L, -0.72 * W, -0.91 * L, -0.30 * W, -0.965 * L);
+  ctx.bezierCurveTo(-0.13 * W, -0.988 * L, -0.06 * W, -L, 0, -L);
+  ctx.bezierCurveTo(-0.26 * W, -0.90 * L, -0.46 * W, -0.76 * L, -0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(-0.32 * W, -0.31 * L, -0.06 * W, -0.12 * L, 0, 0);
+  ctx.closePath();
+}
+
+function rightWingPath(ctx, W, L) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(0.44 * W, -0.08 * L, 0.96 * W, -0.30 * L, W, -0.56 * L);
+  ctx.bezierCurveTo(1.03 * W, -0.78 * L, 0.72 * W, -0.91 * L, 0.30 * W, -0.965 * L);
+  ctx.bezierCurveTo(0.13 * W, -0.988 * L, 0.06 * W, -L, 0, -L);
+  ctx.bezierCurveTo(0.26 * W, -0.90 * L, 0.46 * W, -0.76 * L, 0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(0.32 * W, -0.31 * L, 0.06 * W, -0.12 * L, 0, 0);
+  ctx.closePath();
+}
+
+/**
+ * Paints one broad, rounded, translucent glass petal at the requested pixel
+ * length. The base sits at (canvasW / 2, canvasH - pad) and the tip points up.
+ */
+function paintPetalSprite(lengthPx, spec, renderDpr, seed) {
+  const L = Math.max(32, lengthPx);
+  const W = L * spec.width;
+  const pad = L * 0.14;
+  const canvasW = Math.ceil((W + pad) * 2);
+  const canvasH = Math.ceil(L + pad * 2);
+  const canvas = surface(canvasW, canvasH);
+  const ctx = canvas.getContext('2d');
+  const baseX = canvasW / 2;
+  const baseY = canvasH - pad;
+  const { light, dark, edge, base } = spec.palette;
+  const rng = createRng(seed);
+
+  ctx.translate(baseX, baseY);
+
+  /* Soft icy aura behind the glass. */
+  ctx.save();
+  ctx.shadowColor = rgba(light, 0.5);
+  ctx.shadowBlur = L * 0.07;
+  ctx.fillStyle = rgba(light, 0.12);
+  outlinePath(ctx, W, L);
+  ctx.fill();
+  ctx.restore();
+
+  /* Translucent glass body: warmer and denser near the heart. */
+  const body = ctx.createLinearGradient(0, 0, 0, -L);
+  body.addColorStop(0, rgba(mix(light, base, 0.36), 0.95 * spec.opacity));
+  body.addColorStop(0.18, rgba(mix(light, dark, 0.16), 0.9 * spec.opacity));
+  body.addColorStop(0.5, rgba(mix(light, dark, 0.38), 0.74 * spec.opacity));
+  body.addColorStop(0.82, rgba(mix(light, dark, 0.2), 0.64 * spec.opacity));
+  body.addColorStop(1, rgba(mix(light, WHITE, 0.3), 0.71 * spec.opacity));
+  outlinePath(ctx, W, L);
+  ctx.fillStyle = body;
+  ctx.fill();
+
+  /* Internal crystal facets, all clipped to the single petal silhouette. */
+  ctx.save();
+  outlinePath(ctx, W, L);
+  ctx.clip();
+
+  const sheen = ctx.createLinearGradient(-W * 1.05, -L * 0.98, W * 0.95, -L * 0.1);
+  sheen.addColorStop(0, rgba(WHITE, 0.34));
+  sheen.addColorStop(0.28, rgba(light, 0.2));
+  sheen.addColorStop(0.52, rgba(WHITE, 0.04));
+  sheen.addColorStop(0.78, rgba(dark, 0.18));
+  sheen.addColorStop(1, rgba(dark, 0.36));
+  ctx.fillStyle = sheen;
+  ctx.fillRect(-W * 1.2, -L * 1.06, W * 2.4, L * 1.1);
+
+  /* Lit left wing. */
+  const leftGrad = ctx.createLinearGradient(-W, -L * 0.6, -W * 0.08, -L * 0.56);
+  leftGrad.addColorStop(0, rgba(WHITE, 0.48));
+  leftGrad.addColorStop(0.34, rgba(light, 0.3));
+  leftGrad.addColorStop(0.72, rgba(light, 0.09));
+  leftGrad.addColorStop(1, rgba(light, 0.015));
+  leftWingPath(ctx, W, L);
+  ctx.fillStyle = leftGrad;
+  ctx.fill();
+
+  /* Cooler, deeper right wing for volume. */
+  const rightGrad = ctx.createLinearGradient(W * 0.08, -L * 0.56, W, -L * 0.6);
+  rightGrad.addColorStop(0, rgba(dark, 0.02));
+  rightGrad.addColorStop(0.5, rgba(dark, 0.28));
+  rightGrad.addColorStop(1, rgba(dark, 0.44));
+  rightWingPath(ctx, W, L);
+  ctx.fillStyle = rightGrad;
+  ctx.fill();
+
+  /* Raised central facet, like a cut ridge running toward the tip. */
+  const ridgeGrad = ctx.createLinearGradient(-W * 0.52, 0, W * 0.52, 0);
+  ridgeGrad.addColorStop(0, rgba(WHITE, 0.36));
+  ridgeGrad.addColorStop(0.3, rgba(light, 0.24));
+  ridgeGrad.addColorStop(0.56, rgba(light, 0.05));
+  ridgeGrad.addColorStop(0.8, rgba(dark, 0.16));
+  ridgeGrad.addColorStop(1, rgba(dark, 0.28));
+  centralFacetPath(ctx, W, L);
+  ctx.fillStyle = ridgeGrad;
+  ctx.fill();
+
+  /* Highlight sliver along the lit side of the ridge. */
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-0.06 * W, -0.12 * L, -0.32 * W, -0.31 * L, -0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(-0.46 * W, -0.76 * L, -0.26 * W, -0.90 * L, 0, -0.975 * L);
+  ctx.bezierCurveTo(-0.08 * W, -0.83 * L, -0.17 * W, -0.70 * L, -0.22 * W, -0.56 * L);
+  ctx.bezierCurveTo(-0.15 * W, -0.34 * L, -0.03 * W, -0.15 * L, 0, 0);
+  ctx.closePath();
+  const sliverGrad = ctx.createLinearGradient(-W * 0.5, -L * 0.55, 0, -L * 0.55);
+  sliverGrad.addColorStop(0, rgba(WHITE, 0.26));
+  sliverGrad.addColorStop(1, rgba(WHITE, 0.03));
+  ctx.fillStyle = sliverGrad;
+  ctx.fill();
+
+  /* Luminous crown toward the rounded tip. */
+  const crown = ctx.createRadialGradient(0, -L * 0.9, 0, 0, -L * 0.9, L * 0.5);
+  crown.addColorStop(0, rgba(WHITE, 0.26));
+  crown.addColorStop(0.5, rgba(light, 0.09));
+  crown.addColorStop(1, rgba(light, 0));
+  ctx.fillStyle = crown;
+  ctx.fillRect(-W * 1.2, -L * 1.05, W * 2.4, L * 0.64);
+
+  /* Facet folds. */
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const foldLeft = ctx.createLinearGradient(0, 0, 0, -L);
+  foldLeft.addColorStop(0, rgba(WHITE, 0));
+  foldLeft.addColorStop(0.22, rgba(WHITE, 0.36));
+  foldLeft.addColorStop(0.62, rgba(edge, 0.66));
+  foldLeft.addColorStop(1, rgba(WHITE, 0.3));
+  ctx.strokeStyle = foldLeft;
+  ctx.lineWidth = Math.max(1, L * 0.009);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-0.06 * W, -0.12 * L, -0.32 * W, -0.31 * L, -0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(-0.46 * W, -0.76 * L, -0.26 * W, -0.90 * L, 0, -0.975 * L);
+  ctx.stroke();
+
+  ctx.strokeStyle = rgba(dark, 0.52);
+  ctx.lineWidth = Math.max(1, L * 0.008);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(0.06 * W, -0.12 * L, 0.32 * W, -0.31 * L, 0.50 * W, -0.56 * L);
+  ctx.bezierCurveTo(0.46 * W, -0.76 * L, 0.26 * W, -0.90 * L, 0, -0.975 * L);
+  ctx.stroke();
+
+  /* Glossy inner reflection on the upper-left shoulder. */
+  ctx.save();
+  ctx.strokeStyle = rgba(WHITE, 0.6);
+  ctx.lineWidth = Math.max(1, L * 0.012);
+  ctx.shadowColor = rgba(WHITE, 0.85);
+  ctx.shadowBlur = L * 0.03;
+  ctx.beginPath();
+  ctx.moveTo(-W * 0.86, -L * 0.68);
+  ctx.quadraticCurveTo(-W * 0.72, -L * 0.86, -W * 0.44, -L * 0.94);
+  ctx.stroke();
+  ctx.restore();
+
+  /* Central vein. */
+  const vein = ctx.createLinearGradient(0, -L * 0.1, 0, -L * 0.96);
+  vein.addColorStop(0, rgba(WHITE, 0));
+  vein.addColorStop(0.3, rgba(WHITE, 0.52));
+  vein.addColorStop(0.75, rgba(WHITE, 0.4));
+  vein.addColorStop(1, rgba(WHITE, 0));
+  ctx.strokeStyle = vein;
+  ctx.lineWidth = Math.max(0.8, L * 0.007);
+  ctx.beginPath();
+  ctx.moveTo(0, -L * 0.1);
+  ctx.lineTo(0, -L * 0.96);
+  ctx.stroke();
+
+  /* Warm bloom rising from the heart into the glass. */
+  const baseGlow = ctx.createRadialGradient(0, L * 0.01, 0, 0, L * 0.01, L * 0.4);
+  baseGlow.addColorStop(0, rgba(base, 0.46));
+  baseGlow.addColorStop(0.45, rgba(base, 0.14));
+  baseGlow.addColorStop(1, rgba(base, 0));
+  ctx.fillStyle = baseGlow;
+  ctx.fillRect(-W * 1.1, -L * 0.46, W * 2.2, L * 0.48);
+
+  /* Frost dust suspended in the glass. */
+  for (let i = 0; i < 7; i += 1) {
+    const fx = (rng() * 1.5 - 0.75) * W;
+    const fy = -L * (0.24 + rng() * 0.62);
+    const fr = L * (0.0035 + rng() * 0.0055);
+    ctx.fillStyle = rgba(WHITE, 0.28 + rng() * 0.36);
+    ctx.beginPath();
+    ctx.arc(fx, fy, fr, 0, TAU);
+    ctx.fill();
+  }
+
+  /* Tiny baked-in glints. */
+  drawSparkle(ctx, -W * 0.36, -L * 0.74, L * 0.028, 0.82);
+  drawSparkle(ctx, W * 0.3, -L * 0.62, L * 0.016, 0.5);
+
+  ctx.restore();
+
+  /* Soft inner rim, then the bright frosted crystal edge. */
+  ctx.save();
+  outlinePath(ctx, W, L);
+  ctx.strokeStyle = rgba(edge, 0.22);
+  ctx.lineWidth = L * 0.032;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  outlinePath(ctx, W, L);
+  const rim = ctx.createLinearGradient(-W, -L, W * 0.7, 0);
+  rim.addColorStop(0, rgba(WHITE, 0.98));
+  rim.addColorStop(0.34, rgba(edge, 0.94));
+  rim.addColorStop(0.7, rgba(edge, 0.84));
+  rim.addColorStop(1, rgba(WHITE, 0.9));
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = Math.max(1.05, L * 0.0125);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = rgba(edge, 0.82);
+  ctx.shadowBlur = L * 0.04;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  outlinePath(ctx, W, L);
+  ctx.strokeStyle = rgba(WHITE, 0.74);
+  ctx.lineWidth = Math.max(0.65, L * 0.0045);
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  return {
+    canvas,
+    cssW: canvasW / renderDpr,
+    cssH: canvasH / renderDpr,
+    baseX: baseX / renderDpr,
+    baseY: baseY / renderDpr,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Glow sprites                                                      */
+/* ------------------------------------------------------------------ */
+
+function paintCoreSprite(sidePx) {
+  const size = Math.max(96, Math.ceil(sidePx));
+  const canvas = surface(size);
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const R = c;
+
+  const bloom = ctx.createRadialGradient(c, c, 0, c, c, R);
+  bloom.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  bloom.addColorStop(0.055, 'rgba(255, 255, 255, 1)');
+  bloom.addColorStop(0.1, rgba([255, 250, 252], 0.98));
+  bloom.addColorStop(0.15, rgba([255, 228, 240], 0.97));
+  bloom.addColorStop(0.21, rgba([255, 182, 218], 0.94));
+  bloom.addColorStop(0.28, rgba([255, 142, 200], 0.86));
+  bloom.addColorStop(0.36, rgba([255, 110, 180], 0.6));
+  bloom.addColorStop(0.46, rgba([244, 98, 176], 0.32));
+  bloom.addColorStop(0.6, rgba([224, 105, 200], 0.12));
+  bloom.addColorStop(0.78, rgba([180, 130, 255], 0.04));
+  bloom.addColorStop(1, rgba([180, 130, 255], 0));
+  ctx.fillStyle = bloom;
+  ctx.beginPath();
+  ctx.arc(c, c, R, 0, TAU);
+  ctx.fill();
+
+  /* Luminous pearl sitting in the middle of the rose glow. */
+  const pearl = ctx.createRadialGradient(c - R * 0.03, c - R * 0.04, 0, c, c, R * 0.2);
+  pearl.addColorStop(0, 'rgba(255, 255, 255, 0.99)');
+  pearl.addColorStop(0.36, rgba(WHITE, 0.82));
+  pearl.addColorStop(0.66, rgba(PEACH, 0.36));
+  pearl.addColorStop(1, rgba(PEACH, 0));
+  ctx.fillStyle = pearl;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.2, 0, TAU);
+  ctx.fill();
+
+  ctx.strokeStyle = rgba(WHITE, 0.26);
+  ctx.lineWidth = Math.max(1, size * 0.0055);
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.17, 0, TAU);
+  ctx.stroke();
+
+  return canvas;
+}
+
+function drawFlareRay(ctx, angle, length, halfWidth, alpha, color) {
+  ctx.save();
+  ctx.rotate(angle);
+  const grad = ctx.createLinearGradient(-length, 0, length, 0);
+  grad.addColorStop(0, rgba(color, 0));
+  grad.addColorStop(0.28, rgba(color, alpha * 0.16));
+  grad.addColorStop(0.45, rgba(WHITE, alpha * 0.72));
+  grad.addColorStop(0.5, rgba(WHITE, alpha));
+  grad.addColorStop(0.55, rgba(WHITE, alpha * 0.72));
+  grad.addColorStop(0.72, rgba(color, alpha * 0.16));
+  grad.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(-length, 0);
+  ctx.quadraticCurveTo(0, -halfWidth * 1.6, length, 0);
+  ctx.quadraticCurveTo(0, halfWidth * 1.6, -length, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintFlareSprite(sidePx) {
+  const size = Math.max(128, Math.ceil(sidePx));
+  const canvas = surface(size);
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  ctx.translate(c, c);
+
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, c * 0.7);
+  halo.addColorStop(0, rgba(WHITE, 0.28));
+  halo.addColorStop(0.22, rgba(PINK, 0.18));
+  halo.addColorStop(0.55, rgba(ROSE, 0.06));
+  halo.addColorStop(1, rgba(ROSE, 0));
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, c * 0.7, 0, TAU);
+  ctx.fill();
+
+  ctx.globalCompositeOperation = 'lighter';
+  drawFlareRay(ctx, 0, c * 0.96, c * 0.022, 0.82, PINK);
+  drawFlareRay(ctx, Math.PI / 2, c * 0.96, c * 0.022, 0.72, PINK);
+  drawFlareRay(ctx, Math.PI / 4, c * 0.46, c * 0.014, 0.34, PINK);
+  drawFlareRay(ctx, -Math.PI / 4, c * 0.46, c * 0.014, 0.34, PINK);
+
+  return canvas;
+}
+
+const moteCache = new Map();
+const MOTE_TINTS = {
+  white: WHITE,
+  ice: ICE,
+  blue: [158, 204, 255],
+  pink: PINK,
+};
+
+function moteSprite(tintName) {
+  let sprite = moteCache.get(tintName);
+  if (sprite) return sprite;
+
+  const tint = MOTE_TINTS[tintName] ?? ICE;
+  const size = 64;
+  const canvas = surface(size);
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+
+  const glow = ctx.createRadialGradient(c, c, 0, c, c, c);
+  glow.addColorStop(0, rgba(WHITE, 0.96));
+  glow.addColorStop(0.1, rgba(tint, 0.82));
+  glow.addColorStop(0.32, rgba(tint, 0.24));
+  glow.addColorStop(1, rgba(tint, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(c, c, c, 0, TAU);
+  ctx.fill();
+
+  drawSparkle(ctx, c, c, size * 0.42, 0.9);
+  sprite = canvas;
+  moteCache.set(tintName, sprite);
+  return sprite;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Flower                                                            */
+/* ------------------------------------------------------------------ */
+
+export function createFlower() {
+  const rng = createRng(0xc0de1e);
+
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let quality = null;
+  let renderDpr = 1;
+
+  let cx = 0;
+  let cy = 0;
+  let radius = 0;
+  let horizon = 0;
+  let halfExtent = 0;
+
+  let flowerCanvas = null;
+  let flowerCtx = null;
+  let mirrorCanvas = null;
+  let mirrorCtx = null;
+  let coreSprite = null;
+  let flareSprite = null;
+
+  let rings = [];
+  let petals = [];
+  let motes = [];
+
+  function buildRings() {
+    rings = [];
+    petals = [];
+
+    RINGS.forEach((spec, ringIndex) => {
+      const sprite = paintPetalSprite(
+        radius * spec.length * renderDpr,
+        spec,
+        renderDpr,
+        Math.floor(rng() * 0xffffffff),
+      );
+
+      const ring = {
+        ...spec,
+        index: ringIndex,
+        sprite,
+        cssW: sprite.cssW,
+        cssH: sprite.cssH,
+        baseX: sprite.baseX,
+        baseY: sprite.baseY,
+      };
+      rings.push(ring);
+
+      for (let i = 0; i < spec.count; i += 1) {
+        petals.push({
+          ring,
+          angle: ring.offset + (i / spec.count) * TAU,
+          sizeMod: 0.985 + rng() * 0.026,
+          phase: rng() * TAU,
+          speed: 0.55 + rng() * 0.35,
+          swayMod: 0.82 + rng() * 0.36,
+          alpha: spec.opacity * (0.94 + rng() * 0.06),
+        });
+      }
+    });
+  }
+
+  function buildMotes() {
+    motes = [];
+    const count = Math.round(15 * Math.min(1.2, Math.max(0.75, quality?.areaFactor ?? 1)));
+    const sizeScale = Math.max(0.62, Math.min(1.12, radius / 300));
+    for (let i = 0; i < count; i += 1) {
+      const roll = rng();
+      motes.push({
+        angle: rng() * TAU,
+        orbit: radius * (0.98 + rng() * 0.4),
+        speed: (rng() < 0.5 ? -1 : 1) * (0.012 + rng() * 0.022),
+        phase: rng() * TAU,
+        size: (8 + rng() * 9) * sizeScale,
+        alpha: 0.38 + rng() * 0.44,
+        tint: roll < 0.34 ? 'white' : roll < 0.62 ? 'ice' : roll < 0.82 ? 'blue' : 'pink',
+        yScale: 0.82 + rng() * 0.12,
+      });
+    }
+  }
+
+  function resize(nextWidth, nextHeight, nextDpr, nextQuality) {
+    width = nextWidth;
+    height = nextHeight;
+    dpr = nextDpr;
+    quality = nextQuality;
+
+    cx = width * 0.5;
+    radius = Math.min(width * 0.41, height * 0.31);
+    halfExtent = radius * HALF_EXTENT;
+
+    /* Keep the whole bloom and its mirror image inside the viewport. */
+    const spaceBelow = radius * (HORIZON_OFFSET + HALF_EXTENT * 2 * REFLECTION_SQUASH);
+    const portrait = height > width * 1.3;
+    const preferredCy = height * (portrait ? 0.46 : 0.36);
+    const floorMargin = Math.max(8, height * 0.012);
+    cy = Math.min(preferredCy, height - spaceBelow - floorMargin);
+    horizon = cy + radius * HORIZON_OFFSET;
+
+    renderDpr = Math.max(1, Math.min(dpr, 1.6));
+    const layerSize = Math.max(2, Math.ceil(halfExtent * 2 * renderDpr));
+
+    flowerCanvas = surface(layerSize);
+    flowerCtx = flowerCanvas.getContext('2d');
+    mirrorCanvas = surface(layerSize);
+    mirrorCtx = mirrorCanvas.getContext('2d');
+
+    coreSprite = paintCoreSprite(radius * 1.32 * renderDpr);
+    flareSprite = paintFlareSprite(radius * 1.9 * renderDpr);
+
+    buildRings();
+    buildMotes();
+  }
+
+  function renderFlower(time, pointerX, pointerY) {
+    const fctx = flowerCtx;
+    const layerSize = flowerCanvas.width;
+    const cssSize = layerSize / renderDpr;
+
+    fctx.setTransform(1, 0, 0, 1, 0, 0);
+    fctx.globalAlpha = 1;
+    fctx.globalCompositeOperation = 'source-over';
+    fctx.clearRect(0, 0, layerSize, layerSize);
+
+    /* Centre the local coordinate system on the flower heart. */
+    fctx.setTransform(renderDpr, 0, 0, renderDpr, layerSize / 2, layerSize / 2);
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = 'high';
+    fctx.lineCap = 'round';
+    fctx.lineJoin = 'round';
+
+    const pulse = 0.5 + 0.5 * Math.sin(time * 1.05);
+    const rot = time * 0.016 + pointerX * 0.03;
+
+    /* Deep icy aura that merges the petals into the surrounding space. */
+    fctx.save();
+    fctx.globalCompositeOperation = 'screen';
+    /* This halo must reach zero before the offscreen layer's edge. */
+    const auraR = radius * 1.07;
+    const aura = fctx.createRadialGradient(0, 0, radius * 0.08, 0, 0, auraR);
+    aura.addColorStop(0, rgba([255, 184, 220], 0.17));
+    aura.addColorStop(0.3, rgba([150, 196, 255], 0.12));
+    aura.addColorStop(0.62, rgba([92, 144, 255], 0.05));
+    aura.addColorStop(1, rgba([80, 120, 255], 0));
+    fctx.fillStyle = aura;
+    fctx.beginPath();
+    fctx.arc(0, 0, auraR, 0, TAU);
+    fctx.fill();
+    fctx.restore();
+
+    /* Petals, back whorl to front whorl. */
+    fctx.globalCompositeOperation = 'source-over';
+    for (const ring of rings) {
+      const ringBreath =
+        1 +
+        0.02 * Math.sin(time * 1.02 + ring.phase) +
+        0.007 * Math.sin(time * 1.85 + ring.phase * 1.6);
+      const depthTilt = pointerX * (0.006 + ring.index * 0.0015);
+
+      for (const petal of petals) {
+        if (petal.ring !== ring) continue;
+
+        const sway = Math.sin(time * petal.speed + petal.phase) * ring.sway * petal.swayMod;
+        const angle = petal.angle + rot + sway + depthTilt;
+        const scale = petal.sizeMod * ringBreath;
+
+        fctx.save();
+        fctx.rotate(angle);
+        fctx.globalAlpha = petal.alpha;
+        fctx.drawImage(
+          ring.sprite.canvas,
+          -ring.baseX * scale,
+          -ring.baseY * scale,
+          ring.cssW * scale,
+          ring.cssH * scale,
+        );
+        fctx.restore();
+      }
+    }
+
+    /* Warm rose-white heart, layered over the bases of the inner petals. */
+    const corePulse = 0.94 + 0.06 * Math.sin(time * 1.3);
+    const coreScale = 1 + 0.035 * Math.sin(time * 1.1 + 0.5);
+    const coreCss = coreSprite.width / renderDpr;
+    fctx.save();
+    fctx.globalCompositeOperation = 'source-over';
+    fctx.globalAlpha = corePulse;
+    fctx.drawImage(
+      coreSprite,
+      (-coreCss * coreScale) / 2,
+      (-coreCss * coreScale) / 2,
+      coreCss * coreScale,
+      coreCss * coreScale,
+    );
+    fctx.restore();
+
+    const flareCss = flareSprite.width / renderDpr;
+    const flareScale = 0.92 + 0.08 * Math.sin(time * 1.4 + 0.8) + pulse * 0.04;
+    fctx.save();
+    fctx.globalCompositeOperation = 'screen';
+    fctx.globalAlpha = 0.76 + 0.14 * Math.sin(time * 1.7);
+    fctx.rotate(-0.18 + time * 0.022 + pointerY * 0.02);
+    fctx.drawImage(
+      flareSprite,
+      (-flareCss * flareScale) / 2,
+      (-flareCss * flareScale) / 2,
+      flareCss * flareScale,
+      flareCss * flareScale,
+    );
+    fctx.restore();
+
+    /* ---- Fade the exact same bloom into a glossy floor reflection ---- */
+    const mctx = mirrorCtx;
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.globalAlpha = 1;
+    mctx.globalCompositeOperation = 'source-over';
+    mctx.clearRect(0, 0, layerSize, layerSize);
+
+    /* Vertical flip around the mirror canvas' horizontal mid-line. */
+    mctx.save();
+    mctx.translate(0, layerSize);
+    mctx.scale(1, -1);
+    mctx.drawImage(flowerCanvas, 0, 0);
+    mctx.restore();
+
+    /* Strongest at the horizon (flower's lower edge), fading with distance. */
+    mctx.globalCompositeOperation = 'destination-in';
+    const mask = mctx.createLinearGradient(0, layerSize * 0.04, 0, layerSize);
+    mask.addColorStop(0, 'rgba(0, 0, 0, 0.96)');
+    mask.addColorStop(0.24, 'rgba(0, 0, 0, 0.88)');
+    mask.addColorStop(0.54, 'rgba(0, 0, 0, 0.76)');
+    mask.addColorStop(0.8, 'rgba(0, 0, 0, 0.44)');
+    mask.addColorStop(0.94, 'rgba(0, 0, 0, 0.16)');
+    mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    mctx.fillStyle = mask;
+    mctx.fillRect(0, 0, layerSize, layerSize);
+
+    return cssSize;
+  }
+
+  function drawStageGlow(ctx, dx, dy, time) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    /* Cool halo behind the bloom. */
+    const haloR = radius * 1.72;
+    const halo = ctx.createRadialGradient(cx + dx, cy + dy, radius * 0.12, cx + dx, cy + dy, haloR);
+    halo.addColorStop(0, rgba([168, 208, 255], 0.12));
+    halo.addColorStop(0.42, rgba([96, 142, 255], 0.07));
+    halo.addColorStop(0.75, rgba([120, 96, 230], 0.025));
+    halo.addColorStop(1, rgba([80, 80, 220], 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx + dx, cy + dy, haloR, 0, TAU);
+    ctx.fill();
+
+    /* Soft pool of light where the flower meets its reflection. */
+    const poolW = radius * (1.5 + 0.04 * Math.sin(time * 0.8));
+    const poolH = radius * 0.2;
+    ctx.save();
+    ctx.translate(cx + dx, horizon + dy * 0.5);
+    ctx.scale(1, poolH / poolW);
+    const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, poolW);
+    pool.addColorStop(0, rgba(ICE, 0.18));
+    pool.addColorStop(0.35, rgba([130, 178, 255], 0.09));
+    pool.addColorStop(0.72, rgba([100, 126, 240], 0.03));
+    pool.addColorStop(1, rgba([100, 126, 240], 0));
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.arc(0, 0, poolW, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function drawMotes(ctx, time, pointerX, pointerY) {
+    if (!motes.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (const mote of motes) {
+      const angle = mote.angle + time * mote.speed + pointerX * 0.05;
+      const orbit = mote.orbit * (1 + 0.035 * Math.sin(time * 0.45 + mote.phase));
+      const x = cx + Math.cos(angle) * orbit + pointerX * radius * 0.016;
+      const y =
+        cy +
+        Math.sin(angle) * orbit * mote.yScale +
+        pointerY * radius * 0.012 -
+        Math.cos(time * 0.55 + mote.phase) * radius * 0.035;
+      const twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(time * 1.65 + mote.phase), 2);
+      const size = mote.size * (0.72 + 0.28 * twinkle);
+      ctx.globalAlpha = mote.alpha * twinkle;
+      ctx.drawImage(
+        moteSprite(mote.tint),
+        x - size / 2,
+        y - size / 2,
+        size,
+        size,
+      );
+    }
+    ctx.restore();
+  }
+
+  function draw(ctx, time, pointerX, pointerY) {
+    if (!flowerCanvas || !mirrorCanvas) return;
+
+    const dx = pointerX * radius * 0.016;
+    const dy = pointerY * radius * 0.012;
+    const cssSize = renderFlower(time, pointerX, pointerY);
+
+    drawStageGlow(ctx, dx, dy, time);
+
+    /* Reflection first: the complete, mirrored bloom faded into the floor. */
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      mirrorCanvas,
+      cx - cssSize / 2 + dx,
+      horizon + dy * 0.5,
+      cssSize,
+      cssSize * REFLECTION_SQUASH,
+    );
+    /* A soft screen pass keeps the mirror image luminous under the scene haze. */
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.34;
+    ctx.drawImage(
+      mirrorCanvas,
+      cx - cssSize / 2 + dx,
+      horizon + dy * 0.5,
+      cssSize,
+      cssSize * REFLECTION_SQUASH,
+    );
+    ctx.restore();
+
+    /* The flower itself, crisp and unobscured. */
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      flowerCanvas,
+      cx - cssSize / 2 + dx,
+      cy - cssSize / 2 + dy,
+      cssSize,
+      cssSize,
+    );
+    ctx.restore();
+
+    drawMotes(ctx, time, pointerX, pointerY);
+  }
+
+  return { resize, draw };
+}
