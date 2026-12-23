@@ -1,0 +1,134 @@
+:root {
+  --ink-1000: #01030a;
+  --ink-950: #02050f;
+  --ink-900: #040817;
+  --ink-800: #071023;
+  --ice-100: #e7f5ff;
+  --ice-300: #a9dcff;
+  --blue-400: #6eb3ff;
+  --blue-600: #2c62c7;
+  --amber-300: #ffd0a0;
+  --ease-out-cinematic: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+body {
+  font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--ink-1000);
+  color: var(--ice-100);
+}
+
+.experience {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 320px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 90% 62% at 48% 38%, #09142f 0%, #050a1b 48%, #02040c 100%);
+}
+
+.cosmos {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.cosmos::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 75% 55% at 42% 16%, rgba(39, 88, 184, 0.26), transparent 72%),
+    radial-gradient(ellipse 62% 48% at 82% 22%, rgba(73, 58, 160, 0.18), transparent 70%),
+    radial-gradient(ellipse 65% 50% at 50% 68%, rgba(26, 65, 140, 0.2), transparent 74%),
+    linear-gradient(155deg, #050a1c 0%, #040817 38%, #02050e 72%, #01030a 100%);
+  content: "";
+}
+
+.cosmos__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1.8s var(--ease-out-cinematic);
+}
+
+html.is-ready .cosmos__canvas {
+  opacity: 1;
+}
+
+.cosmos__haze,
+.cosmos__vignette,
+.cosmos__grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cosmos__haze {
+  background:
+    radial-gradient(ellipse 55% 30% at 50% 64%, rgba(105, 174, 255, 0.055), transparent 72%),
+    linear-gradient(180deg, rgba(2, 5, 15, 0.1) 0%, transparent 19%, transparent 74%, rgba(1, 3, 9, 0.44) 100%);
+}
+
+.cosmos__vignette {
+  background:
+    radial-gradient(ellipse 88% 82% at 50% 46%, transparent 42%, rgba(2, 4, 12, 0.3) 74%, rgba(1, 2, 8, 0.68) 100%);
+}
+
+.cosmos__grain {
+  background-image: url("../assets/grain.svg");
+  background-repeat: repeat;
+  background-size: 160px 160px;
+  mix-blend-mode: soft-light;
+  opacity: 0.075;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.noscript {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  left: 24px;
+  z-index: 10;
+  max-width: 34rem;
+  padding: 14px 18px;
+  margin: 0 auto;
+  color: #d8efff;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+  background: rgba(4, 10, 26, 0.82);
+  border: 1px solid rgba(148, 205, 255, 0.24);
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cosmos__canvas {
+    opacity: 1;
+    transition: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .cosmos__grain {
+    opacity: 0.06;
+  }
+}

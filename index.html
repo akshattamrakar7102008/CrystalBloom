@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#030611">
+    <meta
+      name="description"
+      content="CrystalBloom — an atmospheric journey through a living crystal flower, cosmic light, and an aurora-lit dreamscape."
+    >
+    <title>CrystalBloom</title>
+
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="preload" href="css/main.css" as="style">
+    <link rel="stylesheet" href="css/reset.css">
+    <link rel="stylesheet" href="css/main.css">
+
+    <script type="module" src="js/main.js"></script>
+  </head>
+
+  <body>
+    <main class="experience" aria-label="CrystalBloom">
+      <h1 class="sr-only">CrystalBloom</h1>
+
+      <section class="cosmos" data-cosmos aria-label="A living cosmic night sky">
+        <canvas
+          id="cosmos-canvas"
+          class="cosmos__canvas"
+          role="img"
+          aria-label="Deep space filled with drifting luminous star dust, twinkling stars, and delicate ice-blue crystal sparkles."
+        ></canvas>
+
+        <div class="cosmos__haze" aria-hidden="true"></div>
+        <div class="cosmos__vignette" aria-hidden="true"></div>
+        <div class="cosmos__grain" aria-hidden="true"></div>
+      </section>
+
+      <noscript>
+        <p class="noscript">CrystalBloom needs JavaScript to bring the night sky to life.</p>
+      </noscript>
+    </main>
+  </body>
+</html>
