@@ -5,6 +5,7 @@
 export const COLORS = Object.freeze({
   white: [246, 251, 255],
   ice: [198, 232, 255],
+  cyan: [122, 230, 255],
   blue: [120, 168, 255],
   deepBlue: [58, 92, 204],
   lavender: [176, 170, 255],

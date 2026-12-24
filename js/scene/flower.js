@@ -536,6 +536,34 @@ function moteSprite(tintName) {
 /*  Flower                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Shared screen-space geometry of the bloom, its horizon and its reflection.
+ * Other layers (the Milestone 3 network) use this to frame the flower without
+ * ever crossing the bloom itself.
+ */
+export function flowerLayoutFor(width, height) {
+  const cx = width * 0.5;
+  const radius = Math.min(width * 0.41, height * 0.31) * SIZE_SCALE;
+  const halfExtent = radius * HALF_EXTENT;
+
+  /* Keep the whole bloom and its mirror image inside the viewport. */
+  const spaceBelow = radius * (HORIZON_OFFSET + HALF_EXTENT * 2 * REFLECTION_SQUASH);
+  const portrait = height > width * 1.3;
+  const preferredCy = height * (portrait ? 0.46 : 0.36);
+  const floorMargin = Math.max(8, height * 0.012);
+  const cy = Math.min(preferredCy, height - spaceBelow - floorMargin);
+  const horizon = cy + radius * HORIZON_OFFSET;
+
+  return {
+    cx,
+    cy,
+    radius,
+    halfExtent,
+    horizon,
+    reflectionEnd: cy + spaceBelow,
+  };
+}
+
 export function createFlower() {
   const rng = createRng(0xc0de1e);
 
@@ -624,17 +652,12 @@ export function createFlower() {
     dpr = nextDpr;
     quality = nextQuality;
 
-    cx = width * 0.5;
-    radius = Math.min(width * 0.41, height * 0.31) * SIZE_SCALE;
-    halfExtent = radius * HALF_EXTENT;
-
-    /* Keep the whole bloom and its mirror image inside the viewport. */
-    const spaceBelow = radius * (HORIZON_OFFSET + HALF_EXTENT * 2 * REFLECTION_SQUASH);
-    const portrait = height > width * 1.3;
-    const preferredCy = height * (portrait ? 0.46 : 0.36);
-    const floorMargin = Math.max(8, height * 0.012);
-    cy = Math.min(preferredCy, height - spaceBelow - floorMargin);
-    horizon = cy + radius * HORIZON_OFFSET;
+    const layout = flowerLayoutFor(width, height);
+    cx = layout.cx;
+    cy = layout.cy;
+    radius = layout.radius;
+    halfExtent = layout.halfExtent;
+    horizon = layout.horizon;
 
     renderDpr = Math.max(1, Math.min(dpr, 1.6));
     const layerSize = Math.max(2, Math.ceil(halfExtent * 2 * renderDpr));

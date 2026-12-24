@@ -4,6 +4,7 @@ import { createFlower } from './flower.js';
 import { qualityFor } from './field.js';
 import { createMeteorLayer } from './meteors.js';
 import { createNebula } from './nebula.js';
+import { createNetworkLayer } from './network.js';
 import { createParticleLayer } from './particles.js';
 
 const PIXEL_BUDGET = 9_000_000;
@@ -22,6 +23,7 @@ export function createCosmicScene(canvas) {
   const backdrop = createBackdrop();
   const nebula = createNebula();
   const particles = createParticleLayer();
+  const network = createNetworkLayer();
   const meteors = createMeteorLayer();
   const flower = createFlower();
 
@@ -74,6 +76,7 @@ export function createCosmicScene(canvas) {
     particles.resize(width, height, quality);
     meteors.resize(width, height);
     flower.resize(width, height, dpr, quality);
+    network.resize(width, height, quality, dpr);
 
     return true;
   }
@@ -146,6 +149,7 @@ export function createCosmicScene(canvas) {
     backdrop.draw(ctx, time, drift.x, drift.y);
     nebula.draw(ctx, time, drift.x, drift.y);
     particles.draw(ctx, time, drift.x, drift.y, cursor);
+    network.draw(ctx, time, pointer.x, pointer.y, cursor, reduceMotion);
     if (!reduceMotion) meteors.draw(ctx, width, height, time);
     flower.draw(ctx, time, pointer.x, pointer.y);
   }
