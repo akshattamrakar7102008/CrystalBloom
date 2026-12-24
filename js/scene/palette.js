@@ -9,10 +9,22 @@ export const COLORS = Object.freeze({
   blue: [120, 168, 255],
   deepBlue: [58, 92, 204],
   lavender: [176, 170, 255],
+  violet: [164, 132, 255],
+  turquoise: [112, 240, 222],
+  rose: [255, 162, 212],
   amber: [255, 190, 128],
   warm: [255, 224, 190],
 });
 
 export function rgba(rgb, alpha) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+/** Linear blend between two [r, g, b] triples, returning a new triple. */
+export function mixColor(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
 }

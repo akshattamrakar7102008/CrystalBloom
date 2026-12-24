@@ -1,13 +1,13 @@
-import { clamp, createRng, wrap01 } from '../core/random.js';
-import { samplePoint } from './field.js';
-import { COLORS, rgba } from './palette.js';
+import { clamp, createRng, wrap01 } from '../core/random.js?v=4';
+import { samplePoint } from './field.js?v=4';
+import { COLORS, rgba } from './palette.js?v=4';
 import {
   crystalSprite,
   dotSprite,
   flareSprite,
   glowSprite,
   starSprite,
-} from './sprites.js';
+} from './sprites.js?v=4';
 
 const TAU = Math.PI * 2;
 const MAX_LINKS_PER_NODE = 2;
@@ -264,7 +264,7 @@ export function createParticleLayer() {
     offsetY = dy * toward + dx * swirl;
   }
 
-  function drawBokeh(ctx, time, pointerX, pointerY) {
+  function drawBokeh(ctx, time, pointerX, pointerY, opacity) {
     for (const particle of bokeh) {
       const a = time * particle.swaySpeed + particle.phase;
       const b = a * 0.83 + particle.phase * 0.3;
@@ -281,7 +281,7 @@ export function createParticleLayer() {
         0.14 * Math.sin(time * particle.pulseSpeed + particle.phase * 0.7) +
         0.06 * Math.sin(time * particle.pulseSpeed * 0.53 + particle.phase * 1.9);
 
-      ctx.globalAlpha = particle.alpha * pulse;
+      ctx.globalAlpha = particle.alpha * pulse * opacity;
       ctx.drawImage(
         particle.sprite,
         x - particle.size / 2,
@@ -292,7 +292,7 @@ export function createParticleLayer() {
     }
   }
 
-  function drawDust(ctx, time, pointerX, pointerY, cursor) {
+  function drawDust(ctx, time, pointerX, pointerY, cursor, opacity) {
     for (const particle of dust) {
       const nx = wrap01(
         particle.x + time * particle.vx + (pointerX * 17 * particle.depth) / width,
@@ -329,7 +329,7 @@ export function createParticleLayer() {
       const twinkle =
         particle.twinkleFloor +
         (1 - particle.twinkleFloor) * Math.pow(blend, particle.twinkleSharp);
-      const alpha = Math.min(1, particle.alpha * twinkle * edgeFade);
+      const alpha = Math.min(1, particle.alpha * twinkle * edgeFade * opacity);
 
       ctx.globalAlpha = alpha;
       ctx.drawImage(
@@ -342,7 +342,7 @@ export function createParticleLayer() {
     }
   }
 
-  function drawLinks(ctx, time, pointerX, pointerY, cursor) {
+  function drawLinks(ctx, time, pointerX, pointerY, cursor, opacity) {
     const count = links.length;
     if (!count) return;
 
@@ -447,10 +447,10 @@ export function createParticleLayer() {
         ctx.beginPath();
         ctx.moveTo(a.px, a.py);
         ctx.lineTo(b.px, b.py);
-        ctx.strokeStyle = rgba(color, Math.min(0.6, alpha * 0.3));
+        ctx.strokeStyle = rgba(color, Math.min(0.6, alpha * 0.3) * opacity);
         ctx.lineWidth = linkWidth * 3;
         ctx.stroke();
-        ctx.strokeStyle = rgba(color, Math.min(0.72, alpha));
+        ctx.strokeStyle = rgba(color, Math.min(0.72, alpha) * opacity);
         ctx.lineWidth = linkWidth;
         ctx.stroke();
       }
@@ -467,7 +467,7 @@ export function createParticleLayer() {
       const twinkle =
         0.34 + 0.66 * Math.pow(wave * 0.68 + second * 0.32, 1.5);
 
-      ctx.globalAlpha = Math.min(1, node.alpha * node.pa * twinkle);
+      ctx.globalAlpha = Math.min(1, node.alpha * node.pa * twinkle * opacity);
       ctx.drawImage(
         node.sprite,
         node.px - node.size / 2,
@@ -478,7 +478,7 @@ export function createParticleLayer() {
     }
   }
 
-  function drawStars(ctx, time, pointerX, pointerY) {
+  function drawStars(ctx, time, pointerX, pointerY, opacity) {
     for (const particle of stars) {
       const x =
         particle.x * width +
@@ -508,7 +508,7 @@ export function createParticleLayer() {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(particle.flareRot + Math.sin(time * 0.06 + particle.phase * 0.3) * 0.045);
-        ctx.globalAlpha = Math.min(1, particle.flareAlpha * (0.3 + 0.7 * twinkle));
+        ctx.globalAlpha = Math.min(1, particle.flareAlpha * (0.3 + 0.7 * twinkle) * opacity);
         const flareSize = particle.flareSize * (0.9 + 0.1 * twinkle);
         ctx.drawImage(
           particle.flare,
@@ -520,7 +520,7 @@ export function createParticleLayer() {
         ctx.restore();
       }
 
-      ctx.globalAlpha = Math.min(1, particle.alpha * twinkle);
+      ctx.globalAlpha = Math.min(1, particle.alpha * twinkle * opacity);
       ctx.drawImage(
         particle.sprite,
         x - particle.size / 2,
@@ -531,7 +531,7 @@ export function createParticleLayer() {
     }
   }
 
-  function drawCrystals(ctx, time, pointerX, pointerY) {
+  function drawCrystals(ctx, time, pointerX, pointerY, opacity) {
     for (const particle of crystals) {
       const nx = wrap01(
         particle.x + time * particle.vx + (pointerX * 30 * particle.depth) / width,
@@ -558,22 +558,22 @@ export function createParticleLayer() {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rotation);
-      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * edgeFade);
+      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * edgeFade * opacity);
       ctx.drawImage(particle.sprite, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
   }
 
-  function draw(ctx, time, pointerX, pointerY, cursor = null) {
-    if (!width || !height) return;
+  function draw(ctx, time, pointerX, pointerY, cursor = null, opacity = 1) {
+    if (!width || !height || opacity <= 0.002) return;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawBokeh(ctx, time, pointerX, pointerY);
-    drawDust(ctx, time, pointerX, pointerY, cursor);
-    drawLinks(ctx, time, pointerX, pointerY, cursor);
-    drawStars(ctx, time, pointerX, pointerY);
-    drawCrystals(ctx, time, pointerX, pointerY);
+    drawBokeh(ctx, time, pointerX, pointerY, opacity);
+    drawDust(ctx, time, pointerX, pointerY, cursor, opacity);
+    drawLinks(ctx, time, pointerX, pointerY, cursor, opacity);
+    drawStars(ctx, time, pointerX, pointerY, opacity);
+    drawCrystals(ctx, time, pointerX, pointerY, opacity);
     ctx.restore();
   }
 

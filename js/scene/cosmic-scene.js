@@ -1,13 +1,26 @@
-import { clamp } from '../core/random.js';
-import { createBackdrop } from './backdrop.js';
-import { createFlower } from './flower.js';
-import { qualityFor } from './field.js';
-import { createMeteorLayer } from './meteors.js';
-import { createNebula } from './nebula.js';
-import { createNetworkLayer } from './network.js';
-import { createParticleLayer } from './particles.js';
+import { clamp, lerp } from '../core/random.js?v=4';
+import { createAtmosphere } from './atmosphere.js?v=4';
+import { createAurora } from './aurora.js?v=4';
+import { createBackdrop } from './backdrop.js?v=4';
+import { createFlowerField } from './flower-field.js?v=4';
+import { createFlower, flowerLayoutFor } from './flower.js?v=4';
+import { qualityFor } from './field.js?v=4';
+import { createMeteorLayer } from './meteors.js?v=4';
+import { createMountains } from './mountains.js?v=4';
+import { createNebula } from './nebula.js?v=4';
+import { createNetworkLayer } from './network.js?v=4';
+import { createParticleLayer } from './particles.js?v=4';
 
 const PIXEL_BUDGET = 9_000_000;
+
+/* The cosmic scene holds briefly, then dissolves into the aurora landscape. */
+const TRANSITION_DELAY = 1.6;
+const TRANSITION_DURATION = 11;
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp((value - edge0) / Math.max(1e-6, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 
 function resolveDpr(width, height) {
   const deviceDpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -26,6 +39,12 @@ export function createCosmicScene(canvas) {
   const network = createNetworkLayer();
   const meteors = createMeteorLayer();
   const flower = createFlower();
+
+  /* Milestone 4 — magical landscape layers. */
+  const aurora = createAurora();
+  const mountains = createMountains();
+  const field = createFlowerField();
+  const atmosphere = createAtmosphere();
 
   /* Foreground pointer (mouse / touch): parallax, flower tilt, local particle response. */
   const pointer = { x: 0, y: 0, targetX: 0, targetY: 0, active: false, presence: 0 };
@@ -77,6 +96,12 @@ export function createCosmicScene(canvas) {
     meteors.resize(width, height);
     flower.resize(width, height, dpr, quality);
     network.resize(width, height, quality, dpr);
+
+    const layout = flowerLayoutFor(width, height);
+    aurora.resize(width, height);
+    mountains.resize(width, height, dpr);
+    field.resize(width, height, dpr, quality, layout);
+    atmosphere.resize(width, height);
 
     return true;
   }
@@ -146,12 +171,62 @@ export function createCosmicScene(canvas) {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    backdrop.draw(ctx, time, drift.x, drift.y);
-    nebula.draw(ctx, time, drift.x, drift.y);
-    particles.draw(ctx, time, drift.x, drift.y, cursor);
-    network.draw(ctx, time, pointer.x, pointer.y, cursor, reduceMotion);
-    if (!reduceMotion) meteors.draw(ctx, width, height, time);
-    flower.draw(ctx, time, pointer.x, pointer.y);
+    /*
+     * Cinematic transformation timeline. Reduced motion jumps straight to the
+     * settled landscape still (time 0, progress 1); otherwise the cosmic stage
+     * holds briefly and then each layer resolves in a staggered, continuous arc.
+     */
+    const t = reduceMotion ? 0 : time;
+    const progress = reduceMotion
+      ? 1
+      : clamp((time - TRANSITION_DELAY) / TRANSITION_DURATION, 0, 1);
+
+    const skyIn = smoothstep(0.03, 0.5, progress);
+    const auroraIn = smoothstep(0.08, 0.68, progress);
+    const ambientIn = smoothstep(0.2, 0.78, progress);
+    const meadowIn = smoothstep(0.32, 0.82, progress);
+    const mistIn = smoothstep(0.34, 0.88, progress);
+    const fieldBackIn = smoothstep(0.42, 0.93, progress);
+    const fieldFrontIn = smoothstep(0.5, 0.98, progress);
+    const airIn = smoothstep(0.34, 0.92, progress);
+
+    /* Milestones 1–3 recede gracefully rather than switching off. */
+    const cosmic = smoothstep(0.05, 0.8, progress);
+    const backdropAlpha = lerp(1, 0.92, cosmic);
+    const nebulaAlpha = lerp(1, 0.36, cosmic);
+    const particleAlpha = lerp(1, 0.62, cosmic);
+    const networkAlpha = lerp(1, 0.14, cosmic);
+    const meteorAlpha = lerp(1, 0.45, cosmic);
+
+    const px = reduceMotion ? 0 : pointer.x;
+    const py = reduceMotion ? 0 : pointer.y;
+    const dx = reduceMotion ? 0 : drift.x;
+    const dy = reduceMotion ? 0 : drift.y;
+
+    /* ---- Milestones 1–3: night sky, stars, geometry and crystal bloom ---- */
+    backdrop.draw(ctx, t, dx, dy, backdropAlpha);
+    nebula.draw(ctx, t, dx, dy, nebulaAlpha);
+
+    /* ---- Milestone 4: aurora sky wash and flowing ribbons ---- */
+    aurora.drawSky(ctx, skyIn);
+    aurora.draw(ctx, t, auroraIn, dx, dy);
+
+    particles.draw(ctx, t, dx, dy, cursor, particleAlpha);
+    network.draw(ctx, t, px, py, cursor, reduceMotion, networkAlpha);
+    if (!reduceMotion) meteors.draw(ctx, width, height, t, meteorAlpha);
+
+    /* ---- Distant ranges, ambient light, meadow and back blossoms ---- */
+    mountains.draw(ctx, t, progress, px, py);
+    atmosphere.drawAmbient(ctx, t, ambientIn);
+    field.drawBack(ctx, time, px, py, cursor, fieldBackIn, meadowIn, reduceMotion);
+    atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+
+    /* ---- The crystal bloom remains the luminous focal point ---- */
+    flower.draw(ctx, time, px, py);
+
+    /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
+    field.drawFront(ctx, time, px, py, cursor, fieldFrontIn, reduceMotion);
+    atmosphere.drawFront(ctx, t, airIn, cursor, px, py, reduceMotion);
   }
 
   return { resize, render, setPointer, setOrientation };

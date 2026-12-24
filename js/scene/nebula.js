@@ -1,5 +1,5 @@
-import { clamp } from '../core/random.js';
-import { rgba } from './palette.js';
+import { clamp } from '../core/random.js?v=4';
+import { rgba } from './palette.js?v=4';
 
 const TAU = Math.PI * 2;
 const OVERSCAN = 1.14;
@@ -126,8 +126,8 @@ export function createNebula() {
     }));
   }
 
-  function draw(ctx, time, pointerX, pointerY) {
-    if (!sheets.length) return;
+  function draw(ctx, time, pointerX, pointerY, alpha = 1) {
+    if (!sheets.length || alpha <= 0.001) return;
 
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
@@ -152,7 +152,7 @@ export function createNebula() {
       const y = (height - drawH) / 2 + clamp(driftY, -maxY, maxY);
 
       const breathe = 0.5 + 0.5 * Math.sin(time * sheet.pulseSpeed + sheet.pulsePhase);
-      ctx.globalAlpha = sheet.alpha * (sheet.pulseMin + (1 - sheet.pulseMin) * breathe);
+      ctx.globalAlpha = sheet.alpha * (sheet.pulseMin + (1 - sheet.pulseMin) * breathe) * clamp(alpha, 0, 1);
       ctx.drawImage(sheet.canvas, x, y, drawW, drawH);
     }
 

@@ -1,7 +1,7 @@
-import { clamp, createRng } from '../core/random.js';
-import { flowerLayoutFor } from './flower.js';
-import { COLORS, rgba } from './palette.js';
-import { dotSprite, glowSprite } from './sprites.js';
+import { clamp, createRng } from '../core/random.js?v=4';
+import { flowerLayoutFor } from './flower.js?v=4';
+import { COLORS, rgba } from './palette.js?v=4';
+import { dotSprite, glowSprite } from './sprites.js?v=4';
 
 const TAU = Math.PI * 2;
 const LINE_TINTS = ['cyan', 'cyan', 'blue', 'blue', 'ice'];
@@ -866,11 +866,10 @@ export function createNetworkLayer() {
     }
   }
 
-  function blitLayer(ctx, layer, time, reduceMotion) {
+  function blitLayer(ctx, layer, time, reduceMotion, opacity) {
     if (!layer.canvas) return;
-    const glint = reduceMotion
-      ? 0.94
-      : 0.9 + 0.1 * Math.sin(time * layer.glintSpeed + layer.glintPhase);
+    const glint =
+      (reduceMotion ? 0.94 : 0.9 + 0.1 * Math.sin(time * layer.glintSpeed + layer.glintPhase)) * opacity;
     ctx.save();
     ctx.translate(layer.ox, layer.oy);
     ctx.rotate(layer.rot);
@@ -891,7 +890,7 @@ export function createNetworkLayer() {
     return 1 + lift * lift * 0.65 * cursor.power;
   }
 
-  function drawPulses(ctx, groups, time, cursor) {
+  function drawPulses(ctx, groups, time, cursor, opacity) {
     for (let g = 0; g < groups.length; g += 1) {
       const group = groups[g];
       const a = group.layer.nodes[group.edge.a];
@@ -909,7 +908,7 @@ export function createNetworkLayer() {
         const envelope = Math.sin(Math.PI * progress);
         if (envelope <= 0.015) continue;
 
-        const alpha = Math.min(1, pulse.alpha * Math.pow(envelope, 1.2) * boost);
+        const alpha = Math.min(1, pulse.alpha * Math.pow(envelope, 1.2) * boost * opacity);
         const size = pulse.size;
         ctx.globalAlpha = alpha;
         ctx.drawImage(
@@ -923,7 +922,7 @@ export function createNetworkLayer() {
     }
   }
 
-  function drawNodes(ctx, time, cursor, reduceMotion) {
+  function drawNodes(ctx, time, cursor, reduceMotion, opacity) {
     /* Extra halo on selected nodes near the pointer or finger. */
     if (!reduceMotion) {
       for (let l = 0; l < nodeLayers.length; l += 1) {
@@ -934,7 +933,7 @@ export function createNetworkLayer() {
 
           const extra = node.boost - 1;
           const size = node.halo * (1 + 0.2 * extra);
-          ctx.globalAlpha = Math.min(1, node.alpha * 0.9 * extra);
+          ctx.globalAlpha = Math.min(1, node.alpha * 0.9 * extra * opacity);
           ctx.drawImage(node.glow, node.sx - size * 0.5, node.sy - size * 0.5, size, size);
         }
       }
@@ -969,18 +968,19 @@ export function createNetworkLayer() {
         }
       }
       if (!any) continue;
-      ctx.globalAlpha = reduceMotion ? 0.92 : 0.88 + 0.12 * Math.sin(time * 0.6 + p * 1.7);
+      ctx.globalAlpha = (reduceMotion ? 0.92 : 0.88 + 0.12 * Math.sin(time * 0.6 + p * 1.7)) * opacity;
       ctx.fillStyle = rgba(pass.color, pass.alpha);
       ctx.fill();
     }
   }
 
-  function draw(ctx, time, pointerX, pointerY, cursor = null, reduceMotion = false) {
-    if (!layout || !layers.length) return;
+  function draw(ctx, time, pointerX, pointerY, cursor = null, reduceMotion = false, opacity = 1) {
+    if (!layout || !layers.length || opacity <= 0.002) return;
 
     const t = reduceMotion ? 0 : time;
     const px = reduceMotion ? 0 : clamp(pointerX, -1, 1);
     const py = reduceMotion ? 0 : clamp(pointerY, -1, 1);
+    const fade = clamp(opacity, 0, 1);
 
     for (const layer of layers) transformLayer(layer, t, px, py, cursor, reduceMotion);
     if (floorLayer) transformLayer(floorLayer, t, px, py, cursor, reduceMotion);
@@ -995,14 +995,14 @@ export function createNetworkLayer() {
       ctx.beginPath();
       ctx.rect(0, floorTop, width, Math.max(0, height - floorTop));
       ctx.clip();
-      blitLayer(ctx, floorLayer, t, reduceMotion);
-      if (!reduceMotion) drawPulses(ctx, floorPulseGroups, t, cursor);
+      blitLayer(ctx, floorLayer, t, reduceMotion, fade);
+      if (!reduceMotion) drawPulses(ctx, floorPulseGroups, t, cursor, fade);
       ctx.restore();
     }
 
-    for (const layer of layers) blitLayer(ctx, layer, t, reduceMotion);
-    if (!reduceMotion) drawPulses(ctx, pulseGroups, t, cursor);
-    drawNodes(ctx, t, cursor, reduceMotion);
+    for (const layer of layers) blitLayer(ctx, layer, t, reduceMotion, fade);
+    if (!reduceMotion) drawPulses(ctx, pulseGroups, t, cursor, fade);
+    drawNodes(ctx, t, cursor, reduceMotion, fade);
 
     ctx.restore();
   }

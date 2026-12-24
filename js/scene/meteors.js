@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js';
-import { glowSprite } from './sprites.js';
+import { COLORS, rgba } from './palette.js?v=4';
+import { glowSprite } from './sprites.js?v=4';
 
 /**
  * Occasional, unhurried meteors. They use real elapsed loop time, so pausing
@@ -37,7 +37,8 @@ export function createMeteorLayer() {
     });
   }
 
-  function draw(ctx, width, height, time) {
+  function draw(ctx, width, height, time, opacity = 1) {
+    if (opacity <= 0.002) return;
     if (!headSprite) headSprite = glowSprite('ice');
 
     if (time >= nextSpawn) {
@@ -68,7 +69,8 @@ export function createMeteorLayer() {
         meteor.length * (0.35 + 0.65 * Math.min(1, progress * 2.4));
       const tailX = x - dx * tailLength;
       const tailY = y - dy * tailLength;
-      const alpha = Math.pow(Math.sin(Math.PI * progress), 0.7) * (1 - progress * 0.2);
+      const alpha =
+        Math.pow(Math.sin(Math.PI * progress), 0.7) * (1 - progress * 0.2) * opacity;
 
       const halo = ctx.createLinearGradient(tailX, tailY, x, y);
       halo.addColorStop(0, rgba(COLORS.blue, 0));

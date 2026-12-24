@@ -1,6 +1,6 @@
-import { clamp, createRng, gaussian } from '../core/random.js';
-import { CLOUDS, samplePoint } from './field.js';
-import { COLORS, rgba } from './palette.js';
+import { clamp, createRng, gaussian } from '../core/random.js?v=4';
+import { CLOUDS, samplePoint } from './field.js?v=4';
+import { COLORS, rgba } from './palette.js?v=4';
 
 const TAU = Math.PI * 2;
 const BACKDROP_SEED = 0x0c0ff33;
@@ -190,11 +190,11 @@ export function createBackdrop() {
     ctx.drawImage(layer, dx, dy, drawWidth, drawHeight);
   }
 
-  function draw(ctx, time, pointerX, pointerY) {
-    if (!farLayer || !starLayer) return;
+  function draw(ctx, time, pointerX, pointerY, alpha = 1) {
+    if (!farLayer || !starLayer || alpha <= 0.001) return;
 
     ctx.save();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
 

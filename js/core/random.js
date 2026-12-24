@@ -44,3 +44,35 @@ export function lerp(start, end, amount) {
 export function wrap01(value) {
   return ((value % 1) + 1) % 1;
 }
+
+/** Smooth, seeded 1D value noise in [-1, 1], used for organic terrain profiles. */
+export function createNoise1D(seed) {
+  const rng = createRng(seed);
+  const size = 512;
+  const table = new Float32Array(size);
+  for (let i = 0; i < size; i += 1) table[i] = rng() * 2 - 1;
+
+  return function noise(x) {
+    const xi = Math.floor(x);
+    const t = x - xi;
+    const u = t * t * (3 - 2 * t);
+    const a = table[((xi % size) + size) % size];
+    const b = table[(((xi + 1) % size) + size) % size];
+    return a + (b - a) * u;
+  };
+}
+
+/** Fractal sum of a 1D noise function, returning values roughly in [-1, 1]. */
+export function fbm1D(noise, x, octaves) {
+  let sum = 0;
+  let amp = 1;
+  let norm = 0;
+  let freq = 1;
+  for (let o = 0; o < octaves; o += 1) {
+    sum += noise(x * freq + o * 19.3) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.07;
+  }
+  return sum / norm;
+}

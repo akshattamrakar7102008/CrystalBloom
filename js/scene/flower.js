@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js';
-import { createRng } from '../core/random.js';
+import { COLORS, rgba } from './palette.js?v=4';
+import { createRng } from '../core/random.js?v=4';
 
 const TAU = Math.PI * 2;
 
