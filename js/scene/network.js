@@ -1,7 +1,7 @@
-import { clamp, createRng } from '../core/random.js?v=5';
-import { flowerLayoutFor } from './flower.js?v=5';
-import { COLORS, rgba } from './palette.js?v=5';
-import { dotSprite, glowSprite } from './sprites.js?v=5';
+import { clamp, createRng } from '../core/random.js?v=6';
+import { flowerLayoutFor } from './flower.js?v=6';
+import { COLORS, rgba } from './palette.js?v=6';
+import { dotSprite, glowSprite } from './sprites.js?v=6';
 
 const TAU = Math.PI * 2;
 const LINE_TINTS = ['cyan', 'cyan', 'blue', 'blue', 'ice'];

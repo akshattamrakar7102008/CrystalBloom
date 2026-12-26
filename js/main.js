@@ -1,6 +1,6 @@
-import { createLoop } from './core/loop.js?v=5';
-import { clamp } from './core/random.js?v=5';
-import { createCosmicScene } from './scene/cosmic-scene.js?v=5';
+import { createLoop } from './core/loop.js?v=6';
+import { clamp } from './core/random.js?v=6';
+import { createCosmicScene } from './scene/cosmic-scene.js?v=6';
 
 function bootstrap() {
   const canvas = document.querySelector('#cosmos-canvas');

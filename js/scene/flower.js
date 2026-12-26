@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js?v=5';
-import { createRng } from '../core/random.js?v=5';
+import { COLORS, rgba } from './palette.js?v=6';
+import { clamp, createRng } from '../core/random.js?v=6';
 
 const TAU = Math.PI * 2;
 
@@ -902,10 +902,14 @@ export function createFlower() {
 
   /**
    * Paints the bloom. `reveal` (0..1) animates the awakening unfold; omitting
-   * it or passing 1 renders the approved flower exactly as before.
+   * it or passing 1 renders the approved flower exactly as before. `opacity`
+   * (0..1) lets later milestones dissolve the whole bloom with the landscape.
    */
-  function draw(ctx, time, pointerX, pointerY, reveal = 1) {
+  function draw(ctx, time, pointerX, pointerY, reveal = 1, opacity = 1) {
     if (!flowerCanvas || !mirrorCanvas) return;
+
+    const fade = clamp(opacity, 0, 1);
+    if (fade <= 0.0001) return;
 
     const full = reveal == null || reveal >= 1;
     const r = full ? 1 : Math.min(1, Math.max(0, reveal));
@@ -915,10 +919,10 @@ export function createFlower() {
     const dy = pointerY * radius * 0.012;
     const cssSize = renderFlower(time, pointerX, pointerY, r);
 
-    const stageAlpha = full ? 1 : smoothstep(0, 0.22, r);
-    const mirrorAlpha = full ? 1 : smoothstep(0.36, 0.86, r);
-    const flowerAlpha = full ? 1 : smoothstep(0, 0.12, r);
-    const motesAlpha = full ? 1 : smoothstep(0.7, 1, r);
+    const stageAlpha = (full ? 1 : smoothstep(0, 0.22, r)) * fade;
+    const mirrorAlpha = (full ? 1 : smoothstep(0.36, 0.86, r)) * fade;
+    const flowerAlpha = (full ? 1 : smoothstep(0, 0.12, r)) * fade;
+    const motesAlpha = (full ? 1 : smoothstep(0.7, 1, r)) * fade;
 
     drawStageGlow(ctx, dx, dy, time, stageAlpha);
 

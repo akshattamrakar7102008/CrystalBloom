@@ -4,16 +4,16 @@ A dependency-free, real-time visual experience built with HTML, CSS, Canvas, and
 
 ## Current milestone
 
-**Milestone 5 — Particle flower awakening**
+**Milestone 6 — Floating crystal shards**
 
-- Cinematic opening: a luminous star-dust field gathers, swirls and condenses into an unmistakable eight-petal crystal-flower silhouette (two interleaved whorls, bright petal rims, veins, snowflake anchors on tips and shoulders, a warm heart)
-- The star-dust silhouette folds inward into a faceted crystal bud ringed by orbiting snowflakes, then dissolves as the petals unfurl
-- The crystal bloom reveals progressively: petals open ring by ring and curl outward, the warm core and aura ignite, and the dusty geometry network fades in around the flower before the landscape arrives
-- Timeline (`AWAKENING` in `js/scene/awakening.js`): gather `0.55s` → silhouette `2.95s` → fold `3.72s` → bud `4.95s` → bloom `5.35s–8.7s` → release fade `8.35s` → landscape hand-off `9.6s`
-- The Milestone 4 transformation now starts from that hand-off (`TRANSITION_DELAY = AWAKENING.landscapeStart`) and runs unchanged for 11 seconds; awakening particles are fully faded before the landscape begins
-- `evaluate(time)`, `getState(time)` and `getAnchor()` provide the hand-off contract for a future floating-crystal scene
-- Responsive layouts (desktop, tablet, mobile), pointer + touch interaction, reduced-motion settled still (the full Milestone 4 landscape with no awakening particles), and visibility-aware animation pausing
-- Built on the Milestones 1–4 foundation: cosmic sky, aurora landscape, mountain ranges, glowing flower field, drifting mist, crystal bloom and geometric network all remain
+- Clean hand-off from Milestone 5: the awakening unfolds as before, the 11-second landscape completes at `20.6s`, then the meadow and crystal bloom dissolve back into the deep particle-filled cosmos
+- Two translucent icy-blue crystal forms — a large, asymmetric faceted crystal with wing shards and a smaller softer companion — emerge from converging star-dust, each with a glowing warm amber/peach core
+- Real 3D hexagonal antiprism geometry projected to Canvas 2D: back-face depth, illuminated icy facets and edges, interior refraction slivers, vertex glints, soft cool/warm halos and a gently pulsing ember seed
+- Six-arm snowflakes, star sparkles and dust orbit both crystals with depth-sorted front/back passes; both crystals bob, tilt and turn slowly with pointer/touch parallax
+- Timeline (`SHARDS` in `js/scene/crystal-shards.js`): landscape complete `20.6s` → return to cosmos `20.95s–23.15s` → star-dust condense `21.45s–23.65s` → large crystal emerging by `23.65s`, companion by `24.0s` → floating settle `24.85s` → formation hand-off `27.0s`
+- `createCrystalShards()` exposes `resize`, `drawBack`, `drawFront`, `evaluate(time)`, `getState(time)`, `getAnchors()`, `getAnchor(id)` and `getHandoff(time)` for the future crystal formation sequence
+- Reduced motion settles on a still floating-crystal composition (deep space, network, both crystals and their orbiters, no motion); the previous Milestones 1–5 behavior is unchanged before `20.6s`
+- Built on the Milestones 1–5 foundation: cosmic sky, geometric network, particle flower awakening, crystal bloom, aurora landscape, mountain ranges, glowing flower field and drifting mist all remain
 
 ## Run locally
 
@@ -25,7 +25,7 @@ python -m http.server 4173 --bind 127.0.0.1
 
 Then open `http://127.0.0.1:4173/`.
 
-`python -m http.server` sends no cache headers, so Chrome may re-use previously cached ES modules. Module URLs are versioned with `?v=5`; bump that suffix in `index.html` and the relative `import` paths whenever module files change, and reload once after updating.
+`python -m http.server` sends no cache headers, so Chrome may re-use previously cached ES modules. Module URLs are versioned with `?v=6`; bump that suffix in `index.html` and the relative `import` paths whenever module files change, and reload once after updating.
 
 ## Structure
 
@@ -49,6 +49,7 @@ CrystalBloom/
         ├── awakening.js
         ├── backdrop.js
         ├── cosmic-scene.js
+        ├── crystal-shards.js
         ├── field.js
         ├── flower-field.js
         ├── flower.js
