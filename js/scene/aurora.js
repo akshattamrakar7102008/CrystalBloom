@@ -1,5 +1,5 @@
-import { clamp } from '../core/random.js?v=4';
-import { COLORS, mixColor, rgba } from './palette.js?v=4';
+import { clamp } from '../core/random.js?v=5';
+import { COLORS, mixColor, rgba } from './palette.js?v=5';
 
 const TAU = Math.PI * 2;
 const RAY_W = 44;

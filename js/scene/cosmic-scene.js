@@ -1,20 +1,25 @@
-import { clamp, lerp } from '../core/random.js?v=4';
-import { createAtmosphere } from './atmosphere.js?v=4';
-import { createAurora } from './aurora.js?v=4';
-import { createBackdrop } from './backdrop.js?v=4';
-import { createFlowerField } from './flower-field.js?v=4';
-import { createFlower, flowerLayoutFor } from './flower.js?v=4';
-import { qualityFor } from './field.js?v=4';
-import { createMeteorLayer } from './meteors.js?v=4';
-import { createMountains } from './mountains.js?v=4';
-import { createNebula } from './nebula.js?v=4';
-import { createNetworkLayer } from './network.js?v=4';
-import { createParticleLayer } from './particles.js?v=4';
+import { clamp, lerp } from '../core/random.js?v=5';
+import { createAtmosphere } from './atmosphere.js?v=5';
+import { createAurora } from './aurora.js?v=5';
+import { AWAKENING, createAwakening } from './awakening.js?v=5';
+import { createBackdrop } from './backdrop.js?v=5';
+import { createFlowerField } from './flower-field.js?v=5';
+import { createFlower, flowerLayoutFor } from './flower.js?v=5';
+import { qualityFor } from './field.js?v=5';
+import { createMeteorLayer } from './meteors.js?v=5';
+import { createMountains } from './mountains.js?v=5';
+import { createNebula } from './nebula.js?v=5';
+import { createNetworkLayer } from './network.js?v=5';
+import { createParticleLayer } from './particles.js?v=5';
 
 const PIXEL_BUDGET = 9_000_000;
 
-/* The cosmic scene holds briefly, then dissolves into the aurora landscape. */
-const TRANSITION_DELAY = 1.6;
+/*
+ * Milestone 5: the particle flower awakens first, then the cosmic scene
+ * dissolves into the aurora landscape (Milestone 4) from the awakening's
+ * exported hand-off time.
+ */
+const TRANSITION_DELAY = AWAKENING.landscapeStart;
 const TRANSITION_DURATION = 11;
 
 function smoothstep(edge0, edge1, value) {
@@ -39,6 +44,7 @@ export function createCosmicScene(canvas) {
   const network = createNetworkLayer();
   const meteors = createMeteorLayer();
   const flower = createFlower();
+  const awakening = createAwakening();
 
   /* Milestone 4 — magical landscape layers. */
   const aurora = createAurora();
@@ -90,14 +96,15 @@ export function createCosmicScene(canvas) {
     ctx.imageSmoothingEnabled = true;
 
     quality = qualityFor(width, height);
+    const layout = flowerLayoutFor(width, height);
     backdrop.resize(width, height, dpr, quality);
     nebula.resize(width, height);
     particles.resize(width, height, quality);
     meteors.resize(width, height);
     flower.resize(width, height, dpr, quality);
+    awakening.resize(width, height, quality, layout);
     network.resize(width, height, quality, dpr);
 
-    const layout = flowerLayoutFor(width, height);
     aurora.resize(width, height);
     mountains.resize(width, height, dpr);
     field.resize(width, height, dpr, quality, layout);
@@ -181,6 +188,11 @@ export function createCosmicScene(canvas) {
       ? 1
       : clamp((time - TRANSITION_DELAY) / TRANSITION_DURATION, 0, 1);
 
+    /* Milestone 5: particle flower -> crystal bloom -> network -> landscape. */
+    const awakeningState = reduceMotion ? null : awakening.evaluate(time);
+    const flowerReveal = reduceMotion ? 1 : awakeningState.flowerReveal;
+    const networkReveal = reduceMotion ? 1 : awakeningState.networkReveal;
+
     const skyIn = smoothstep(0.03, 0.5, progress);
     const auroraIn = smoothstep(0.08, 0.68, progress);
     const ambientIn = smoothstep(0.2, 0.78, progress);
@@ -195,7 +207,7 @@ export function createCosmicScene(canvas) {
     const backdropAlpha = lerp(1, 0.92, cosmic);
     const nebulaAlpha = lerp(1, 0.36, cosmic);
     const particleAlpha = lerp(1, 0.62, cosmic);
-    const networkAlpha = lerp(1, 0.14, cosmic);
+    const networkAlpha = lerp(1, 0.14, cosmic) * networkReveal;
     const meteorAlpha = lerp(1, 0.45, cosmic);
 
     const px = reduceMotion ? 0 : pointer.x;
@@ -212,6 +224,7 @@ export function createCosmicScene(canvas) {
     aurora.draw(ctx, t, auroraIn, dx, dy);
 
     particles.draw(ctx, t, dx, dy, cursor, particleAlpha);
+    if (!reduceMotion) awakening.drawBack(ctx, time, px, py, cursor, false);
     network.draw(ctx, t, px, py, cursor, reduceMotion, networkAlpha);
     if (!reduceMotion) meteors.draw(ctx, width, height, t, meteorAlpha);
 
@@ -222,7 +235,8 @@ export function createCosmicScene(canvas) {
     atmosphere.drawMist(ctx, t, mistIn, dx, dy);
 
     /* ---- The crystal bloom remains the luminous focal point ---- */
-    flower.draw(ctx, time, px, py);
+    flower.draw(ctx, time, px, py, flowerReveal);
+    if (!reduceMotion) awakening.drawFront(ctx, time, px, py, cursor, false);
 
     /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
     field.drawFront(ctx, time, px, py, cursor, fieldFrontIn, reduceMotion);

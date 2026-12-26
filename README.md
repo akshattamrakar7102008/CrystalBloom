@@ -4,15 +4,16 @@ A dependency-free, real-time visual experience built with HTML, CSS, Canvas, and
 
 ## Current milestone
 
-**Milestone 4 — Magical landscape transformation**
+**Milestone 5 — Particle flower awakening**
 
-- Smooth cinematic transition from the cosmic scene (brief hold, then staggered layer transitions; existing sky, particles, geometry and meteors fade into subtle support layers)
-- Layered flowing aurora ribbons in cyan, icy blue, violet and turquoise with soft additive glow, sky wash and slow organic drift
-- Five parallax mountain ranges with atmospheric blue/indigo/violet gradients, lit flanks, aurora colour bleed, valley haze and independent parallax
-- Baked rolling meadow with a luminous glowing flower field: back blossoms rooted on the crest and larger foreground framing blossoms, all swaying, pulsing and leaning toward the pointer
-- Drifting valley and ground mist, ambient light wash, rising luminous motes and soft foreground bokeh that swirl toward the pointer
-- Crystal bloom remains the focal point and is drawn between the back meadow and foreground blossoms
-- Responsive layouts, pointer + touch interaction, reduced-motion settled still, and visibility-aware animation pausing
+- Cinematic opening: a luminous star-dust field gathers, swirls and condenses into an unmistakable eight-petal crystal-flower silhouette (two interleaved whorls, bright petal rims, veins, snowflake anchors on tips and shoulders, a warm heart)
+- The star-dust silhouette folds inward into a faceted crystal bud ringed by orbiting snowflakes, then dissolves as the petals unfurl
+- The crystal bloom reveals progressively: petals open ring by ring and curl outward, the warm core and aura ignite, and the dusty geometry network fades in around the flower before the landscape arrives
+- Timeline (`AWAKENING` in `js/scene/awakening.js`): gather `0.55s` → silhouette `2.95s` → fold `3.72s` → bud `4.95s` → bloom `5.35s–8.7s` → release fade `8.35s` → landscape hand-off `9.6s`
+- The Milestone 4 transformation now starts from that hand-off (`TRANSITION_DELAY = AWAKENING.landscapeStart`) and runs unchanged for 11 seconds; awakening particles are fully faded before the landscape begins
+- `evaluate(time)`, `getState(time)` and `getAnchor()` provide the hand-off contract for a future floating-crystal scene
+- Responsive layouts (desktop, tablet, mobile), pointer + touch interaction, reduced-motion settled still (the full Milestone 4 landscape with no awakening particles), and visibility-aware animation pausing
+- Built on the Milestones 1–4 foundation: cosmic sky, aurora landscape, mountain ranges, glowing flower field, drifting mist, crystal bloom and geometric network all remain
 
 ## Run locally
 
@@ -24,7 +25,7 @@ python -m http.server 4173 --bind 127.0.0.1
 
 Then open `http://127.0.0.1:4173/`.
 
-`python -m http.server` sends no cache headers, so Chrome may re-use previously cached ES modules. Module URLs are versioned with `?v=4`; bump that suffix in `index.html` and the relative `import` paths whenever module files change, and reload once after updating.
+`python -m http.server` sends no cache headers, so Chrome may re-use previously cached ES modules. Module URLs are versioned with `?v=5`; bump that suffix in `index.html` and the relative `import` paths whenever module files change, and reload once after updating.
 
 ## Structure
 
@@ -45,6 +46,7 @@ CrystalBloom/
     └── scene/
         ├── atmosphere.js
         ├── aurora.js
+        ├── awakening.js
         ├── backdrop.js
         ├── cosmic-scene.js
         ├── field.js

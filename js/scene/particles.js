@@ -1,13 +1,13 @@
-import { clamp, createRng, wrap01 } from '../core/random.js?v=4';
-import { samplePoint } from './field.js?v=4';
-import { COLORS, rgba } from './palette.js?v=4';
+import { clamp, createRng, wrap01 } from '../core/random.js?v=5';
+import { samplePoint } from './field.js?v=5';
+import { COLORS, rgba } from './palette.js?v=5';
 import {
   crystalSprite,
   dotSprite,
   flareSprite,
   glowSprite,
   starSprite,
-} from './sprites.js?v=4';
+} from './sprites.js?v=5';
 
 const TAU = Math.PI * 2;
 const MAX_LINKS_PER_NODE = 2;

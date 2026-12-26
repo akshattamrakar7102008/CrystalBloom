@@ -1,4 +1,4 @@
-import { COLORS, rgba } from './palette.js?v=4';
+import { COLORS, rgba } from './palette.js?v=5';
 
 /**
  * Every luminous element is pre-rendered once into a small offscreen canvas.

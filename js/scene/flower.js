@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js?v=4';
-import { createRng } from '../core/random.js?v=4';
+import { COLORS, rgba } from './palette.js?v=5';
+import { createRng } from '../core/random.js?v=5';
 
 const TAU = Math.PI * 2;
 
@@ -117,6 +117,16 @@ function mix(a, b, t) {
     Math.round(a[1] + (b[1] - a[1]) * t),
     Math.round(a[2] + (b[2] - a[2]) * t),
   ];
+}
+
+function smoothstep(edge0, edge1, value) {
+  const t = Math.min(1, Math.max(0, (value - edge0) / Math.max(1e-6, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function easeOutCubic(value) {
+  const x = Math.min(1, Math.max(0, value));
+  return 1 - Math.pow(1 - x, 3);
 }
 
 function drawSparkle(ctx, x, y, radius, alpha) {
@@ -616,6 +626,7 @@ export function createFlower() {
       for (let i = 0; i < spec.count; i += 1) {
         petals.push({
           ring,
+          order: i,
           angle: ring.offset + (i / spec.count) * TAU,
           sizeMod: 0.985 + rng() * 0.026,
           phase: rng() * TAU,
@@ -674,10 +685,12 @@ export function createFlower() {
     buildMotes();
   }
 
-  function renderFlower(time, pointerX, pointerY) {
+  function renderFlower(time, pointerX, pointerY, reveal = 1) {
     const fctx = flowerCtx;
     const layerSize = flowerCanvas.width;
     const cssSize = layerSize / renderDpr;
+    const full = reveal >= 1;
+    const r = full ? 1 : Math.max(0, reveal);
 
     fctx.setTransform(1, 0, 0, 1, 0, 0);
     fctx.globalAlpha = 1;
@@ -697,6 +710,7 @@ export function createFlower() {
     /* Deep icy aura that merges the petals into the surrounding space. */
     fctx.save();
     fctx.globalCompositeOperation = 'screen';
+    if (!full) fctx.globalAlpha = smoothstep(0, 0.3, r);
     /* This halo must reach zero before the offscreen layer's edge. */
     const auraR = radius * 1.07;
     const aura = fctx.createRadialGradient(0, 0, radius * 0.08, 0, 0, auraR);
@@ -719,16 +733,30 @@ export function createFlower() {
         0.007 * Math.sin(time * 1.85 + ring.phase * 1.6);
       const depthTilt = pointerX * (0.006 + ring.index * 0.0015);
 
+      /* Staggered per-ring, per-petal opening window used only during awakening. */
+      const openStart = ring.index * 0.09;
+      const openDuration = 0.5;
+      const staggerMax = full ? 0 : 1 - (openStart + openDuration);
+
       for (const petal of petals) {
         if (petal.ring !== ring) continue;
 
+        let open = 1;
+        if (!full) {
+          const stagger = (petal.order / ring.count) * staggerMax;
+          const local = Math.min(1, Math.max(0, (r - openStart - stagger) / openDuration));
+          if (local <= 0) continue;
+          open = easeOutCubic(local);
+        }
+
         const sway = Math.sin(time * petal.speed + petal.phase) * ring.sway * petal.swayMod;
         const angle = petal.angle + rot + sway + depthTilt;
-        const scale = petal.sizeMod * ringBreath;
+        const scale = petal.sizeMod * ringBreath * open;
+        const curl = full ? 0 : (1 - open) * 0.44;
 
         fctx.save();
-        fctx.rotate(angle);
-        fctx.globalAlpha = petal.alpha;
+        fctx.rotate(angle + curl);
+        fctx.globalAlpha = full ? petal.alpha : petal.alpha * Math.min(1, open * 1.35);
         fctx.drawImage(
           ring.sprite.canvas,
           -ring.baseX * scale,
@@ -744,32 +772,39 @@ export function createFlower() {
     const corePulse = 0.94 + 0.06 * Math.sin(time * 1.3);
     const coreScale = 1 + 0.035 * Math.sin(time * 1.1 + 0.5);
     const coreCss = coreSprite.width / renderDpr;
-    fctx.save();
-    fctx.globalCompositeOperation = 'source-over';
-    fctx.globalAlpha = corePulse;
-    fctx.drawImage(
-      coreSprite,
-      (-coreCss * coreScale) / 2,
-      (-coreCss * coreScale) / 2,
-      coreCss * coreScale,
-      coreCss * coreScale,
-    );
-    fctx.restore();
+    const coreOpen = full ? 1 : easeOutCubic(Math.min(1, Math.max(0, (r - 0.56) / 0.44)));
+    if (coreOpen > 0.001) {
+      fctx.save();
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.globalAlpha = corePulse * coreOpen;
+      const litCoreScale = coreScale * coreOpen;
+      fctx.drawImage(
+        coreSprite,
+        (-coreCss * litCoreScale) / 2,
+        (-coreCss * litCoreScale) / 2,
+        coreCss * litCoreScale,
+        coreCss * litCoreScale,
+      );
+      fctx.restore();
+    }
 
     const flareCss = flareSprite.width / renderDpr;
-    const flareScale = 0.92 + 0.08 * Math.sin(time * 1.4 + 0.8) + pulse * 0.04;
-    fctx.save();
-    fctx.globalCompositeOperation = 'screen';
-    fctx.globalAlpha = 0.76 + 0.14 * Math.sin(time * 1.7);
-    fctx.rotate(-0.18 + time * 0.022 + pointerY * 0.02);
-    fctx.drawImage(
-      flareSprite,
-      (-flareCss * flareScale) / 2,
-      (-flareCss * flareScale) / 2,
-      flareCss * flareScale,
-      flareCss * flareScale,
-    );
-    fctx.restore();
+    const flareOpen = coreOpen;
+    if (flareOpen > 0.001) {
+      const flareScale = (0.92 + 0.08 * Math.sin(time * 1.4 + 0.8) + pulse * 0.04) * flareOpen;
+      fctx.save();
+      fctx.globalCompositeOperation = 'screen';
+      fctx.globalAlpha = (0.76 + 0.14 * Math.sin(time * 1.7)) * flareOpen;
+      fctx.rotate(-0.18 + time * 0.022 + pointerY * 0.02);
+      fctx.drawImage(
+        flareSprite,
+        (-flareCss * flareScale) / 2,
+        (-flareCss * flareScale) / 2,
+        flareCss * flareScale,
+        flareCss * flareScale,
+      );
+      fctx.restore();
+    }
 
     /* ---- Fade the exact same bloom into a glossy floor reflection ---- */
     const mctx = mirrorCtx;
@@ -800,9 +835,11 @@ export function createFlower() {
     return cssSize;
   }
 
-  function drawStageGlow(ctx, dx, dy, time) {
+  function drawStageGlow(ctx, dx, dy, time, alpha = 1) {
+    if (alpha <= 0.002) return;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = alpha;
 
     /* Cool halo behind the bloom. */
     const haloR = radius * 1.72;
@@ -836,8 +873,8 @@ export function createFlower() {
     ctx.restore();
   }
 
-  function drawMotes(ctx, time, pointerX, pointerY) {
-    if (!motes.length) return;
+  function drawMotes(ctx, time, pointerX, pointerY, alpha = 1) {
+    if (!motes.length || alpha <= 0.002) return;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     for (const mote of motes) {
@@ -851,7 +888,7 @@ export function createFlower() {
         Math.cos(time * 0.55 + mote.phase) * radius * 0.035;
       const twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(time * 1.65 + mote.phase), 2);
       const size = mote.size * (0.72 + 0.28 * twinkle);
-      ctx.globalAlpha = mote.alpha * twinkle;
+      ctx.globalAlpha = mote.alpha * twinkle * alpha;
       ctx.drawImage(
         moteSprite(mote.tint),
         x - size / 2,
@@ -863,44 +900,59 @@ export function createFlower() {
     ctx.restore();
   }
 
-  function draw(ctx, time, pointerX, pointerY) {
+  /**
+   * Paints the bloom. `reveal` (0..1) animates the awakening unfold; omitting
+   * it or passing 1 renders the approved flower exactly as before.
+   */
+  function draw(ctx, time, pointerX, pointerY, reveal = 1) {
     if (!flowerCanvas || !mirrorCanvas) return;
+
+    const full = reveal == null || reveal >= 1;
+    const r = full ? 1 : Math.min(1, Math.max(0, reveal));
+    if (r <= 0.0001) return;
 
     const dx = pointerX * radius * 0.016;
     const dy = pointerY * radius * 0.012;
-    const cssSize = renderFlower(time, pointerX, pointerY);
+    const cssSize = renderFlower(time, pointerX, pointerY, r);
 
-    drawStageGlow(ctx, dx, dy, time);
+    const stageAlpha = full ? 1 : smoothstep(0, 0.22, r);
+    const mirrorAlpha = full ? 1 : smoothstep(0.36, 0.86, r);
+    const flowerAlpha = full ? 1 : smoothstep(0, 0.12, r);
+    const motesAlpha = full ? 1 : smoothstep(0.7, 1, r);
 
-    /* Reflection first: the complete, mirrored bloom faded into the floor. */
-    ctx.save();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(
-      mirrorCanvas,
-      cx - cssSize / 2 + dx,
-      horizon + dy * 0.5,
-      cssSize,
-      cssSize * REFLECTION_SQUASH,
-    );
-    /* A soft screen pass keeps the mirror image luminous under the scene haze. */
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = 0.34;
-    ctx.drawImage(
-      mirrorCanvas,
-      cx - cssSize / 2 + dx,
-      horizon + dy * 0.5,
-      cssSize,
-      cssSize * REFLECTION_SQUASH,
-    );
-    ctx.restore();
+    drawStageGlow(ctx, dx, dy, time, stageAlpha);
+
+    if (mirrorAlpha > 0.002) {
+      /* Reflection first: the complete, mirrored bloom faded into the floor. */
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = mirrorAlpha;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(
+        mirrorCanvas,
+        cx - cssSize / 2 + dx,
+        horizon + dy * 0.5,
+        cssSize,
+        cssSize * REFLECTION_SQUASH,
+      );
+      /* A soft screen pass keeps the mirror image luminous under the scene haze. */
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = 0.34 * mirrorAlpha;
+      ctx.drawImage(
+        mirrorCanvas,
+        cx - cssSize / 2 + dx,
+        horizon + dy * 0.5,
+        cssSize,
+        cssSize * REFLECTION_SQUASH,
+      );
+      ctx.restore();
+    }
 
     /* The flower itself, crisp and unobscured. */
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = flowerAlpha;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(
@@ -912,7 +964,7 @@ export function createFlower() {
     );
     ctx.restore();
 
-    drawMotes(ctx, time, pointerX, pointerY);
+    drawMotes(ctx, time, pointerX, pointerY, motesAlpha);
   }
 
   return { resize, draw };

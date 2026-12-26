@@ -1,7 +1,7 @@
-import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=4';
-import { flowerLayoutFor } from './flower.js?v=4';
-import { mixColor, rgba } from './palette.js?v=4';
-import { flareSprite, glowSprite } from './sprites.js?v=4';
+import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=5';
+import { flowerLayoutFor } from './flower.js?v=5';
+import { mixColor, rgba } from './palette.js?v=5';
+import { flareSprite, glowSprite } from './sprites.js?v=5';
 
 const TAU = Math.PI * 2;
 const SPRITE_SIZE = 288;

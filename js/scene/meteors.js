@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js?v=4';
-import { glowSprite } from './sprites.js?v=4';
+import { COLORS, rgba } from './palette.js?v=5';
+import { glowSprite } from './sprites.js?v=5';
 
 /**
  * Occasional, unhurried meteors. They use real elapsed loop time, so pausing
