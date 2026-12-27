@@ -1,18 +1,19 @@
-import { clamp, lerp } from '../core/random.js?v=7';
-import { createAtmosphere } from './atmosphere.js?v=7';
-import { createAurora } from './aurora.js?v=7';
-import { AWAKENING, createAwakening } from './awakening.js?v=7';
-import { createBackdrop } from './backdrop.js?v=7';
-import { createCrystalFormation } from './crystal-formation.js?v=7';
-import { SHARDS, createCrystalShards } from './crystal-shards.js?v=7';
-import { createFlowerField } from './flower-field.js?v=7';
-import { createFlower, flowerLayoutFor } from './flower.js?v=7';
-import { qualityFor } from './field.js?v=7';
-import { createMeteorLayer } from './meteors.js?v=7';
-import { createMountains } from './mountains.js?v=7';
-import { createNebula } from './nebula.js?v=7';
-import { createNetworkLayer } from './network.js?v=7';
-import { createParticleLayer } from './particles.js?v=7';
+import { clamp, lerp } from '../core/random.js?v=8';
+import { createAtmosphere } from './atmosphere.js?v=8';
+import { createAurora } from './aurora.js?v=8';
+import { AWAKENING, createAwakening } from './awakening.js?v=8';
+import { createBackdrop } from './backdrop.js?v=8';
+import { createCrystalFormation } from './crystal-formation.js?v=8';
+import { SHARDS, createCrystalShards } from './crystal-shards.js?v=8';
+import { createFlowerField } from './flower-field.js?v=8';
+import { createFlower, flowerLayoutFor } from './flower.js?v=8';
+import { qualityFor } from './field.js?v=8';
+import { createMagicalLake } from './magical-lake.js?v=8';
+import { createMeteorLayer } from './meteors.js?v=8';
+import { createMountains } from './mountains.js?v=8';
+import { createNebula } from './nebula.js?v=8';
+import { createNetworkLayer } from './network.js?v=8';
+import { createParticleLayer } from './particles.js?v=8';
 
 const PIXEL_BUDGET = 9_000_000;
 
@@ -25,7 +26,10 @@ const PIXEL_BUDGET = 9_000_000;
  * meadow dissolves back into deep space and two floating crystal forms emerge.
  * Milestone 7: at SHARDS.formationStart those clusters converge into the
  * crystal flower while a glowing cracked, reflective ground spreads beneath.
- * Reduced motion settles straight on the finished crystal-flower composition.
+ * Milestone 8: once settled, a grand bloom releases luminous energy and turns
+ * the cracked ground into a magical reflective lake framed by aurora, mountain
+ * ranges, mist, glowing shore blossoms and drifting fireflies.
+ * Reduced motion settles straight on the finished crystal-flower lake scene.
  */
 const TRANSITION_DELAY = AWAKENING.landscapeStart;
 const TRANSITION_DURATION = 11;
@@ -55,6 +59,7 @@ export function createCosmicScene(canvas) {
   const awakening = createAwakening();
   const shards = createCrystalShards();
   const formation = createCrystalFormation(shards);
+  const lake = createMagicalLake();
 
   /* Milestone 4 — magical landscape layers. */
   const aurora = createAurora();
@@ -115,6 +120,7 @@ export function createCosmicScene(canvas) {
     awakening.resize(width, height, quality, layout);
     shards.resize(width, height, quality);
     formation.resize(width, height, dpr, quality);
+    lake.resize(width, height, dpr, quality);
     network.resize(width, height, quality, dpr);
 
     aurora.resize(width, height);
@@ -204,6 +210,9 @@ export function createCosmicScene(canvas) {
     /* Milestone 7: crystal formation takes over at the Milestone 6 hand-off. */
     const formationState = formation.evaluate(time, reduceMotion);
     const formationActive = formationState.active;
+    /* Milestone 8: the settled crystal formation becomes the magical lake. */
+    const lakeState = lake.evaluate(time, reduceMotion);
+    const lakeActive = lakeState.active;
     const shardsState =
       reduceMotion || formationActive ? null : shards.evaluate(time);
     const landscapePresence =
@@ -223,21 +232,36 @@ export function createCosmicScene(canvas) {
     }
     const flowerTime = reduceMotion ? 0 : time;
 
-    const skyIn = smoothstep(0.03, 0.5, progress);
-    const auroraIn = smoothstep(0.08, 0.68, progress);
-    const ambientIn = smoothstep(0.2, 0.78, progress);
-    const meadowIn = smoothstep(0.32, 0.82, progress);
-    const mistIn = smoothstep(0.34, 0.88, progress);
-    const fieldBackIn = smoothstep(0.42, 0.93, progress);
-    const fieldFrontIn = smoothstep(0.5, 0.98, progress);
-    const airIn = smoothstep(0.34, 0.92, progress);
+    /*
+     * Milestone 8 reuses the Milestone 4 landscape layers from the timeline
+     * exported by magical-lake.js, while the M4 landscape transition itself
+     * keeps its original progress curve.
+     */
+    const worldMix = lakeState.world;
+    const skyIn = Math.max(smoothstep(0.03, 0.5, progress), lakeState.skyIn);
+    const auroraIn = Math.max(smoothstep(0.08, 0.68, progress), lakeState.auroraIn);
+    const ambientIn = Math.max(smoothstep(0.2, 0.78, progress), lakeState.ambientIn);
+    const meadowIn = Math.max(smoothstep(0.32, 0.82, progress), lakeState.meadowIn);
+    const mistIn = Math.max(smoothstep(0.34, 0.88, progress), lakeState.mistIn);
+    const fieldBackIn = Math.max(
+      smoothstep(0.42, 0.93, progress),
+      lakeState.fieldBackIn,
+    );
+    const fieldFrontIn = Math.max(
+      smoothstep(0.5, 0.98, progress),
+      lakeState.fieldFrontIn,
+    );
+    const airIn = Math.max(smoothstep(0.34, 0.92, progress), lakeState.airIn);
 
     /* Milestones 1–3 recede gracefully rather than switching off. */
-    const cosmic = smoothstep(0.05, 0.8, progress);
+    const cosmic = Math.max(smoothstep(0.05, 0.8, progress), worldMix);
     const backdropAlpha = lerp(1, 0.92, cosmic);
     const nebulaAlpha = lerp(1, 0.36, cosmic);
     const particleAlpha = lerp(1, 0.62, cosmic);
-    const networkAlpha = lerp(1, 0.14, cosmic) * networkReveal;
+    const networkAlpha =
+      (lakeActive
+        ? lerp(1, 0.07, worldMix) * (1 - 0.32 * lakeState.bloomGather * (1 - worldMix))
+        : lerp(1, 0.14, cosmic)) * networkReveal;
     const meteorAlpha = lerp(1, 0.45, cosmic);
 
     const px = reduceMotion ? 0 : pointer.x;
@@ -261,16 +285,37 @@ export function createCosmicScene(canvas) {
     network.draw(ctx, t, px, py, cursor, reduceMotion, networkAlpha);
     if (!reduceMotion) meteors.draw(ctx, width, height, t, meteorAlpha);
 
-    /* ---- Distant ranges, ambient light, meadow and back blossoms ---- */
-    mountains.draw(ctx, t, progress, px, py);
+    /* ---- Distant ranges, ambient light, lake/shore and back blossoms ---- */
+    mountains.draw(ctx, t, Math.max(progress, lakeState.mountainsIn), px, py);
     atmosphere.drawAmbient(ctx, t, ambientIn);
-    field.drawBack(ctx, time, px, py, cursor, fieldBackIn, meadowIn, reduceMotion);
-    atmosphere.drawMist(ctx, t, mistIn, dx, dy);
 
-    /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
-    if (formationActive) {
-      formation.drawGround(ctx, time, px, py, reduceMotion);
-      formation.drawBack(ctx, time, px, py, cursor, reduceMotion);
+    if (lakeActive) {
+      /* Milestone 8: the cracked ground transforms into the reflective lake. */
+      if (formationActive && lakeState.lake < 0.999) {
+        formation.drawGround(ctx, time, px, py, reduceMotion);
+      }
+      lake.drawBack(ctx, time, px, py, cursor, reduceMotion);
+      atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+      field.drawBack(
+        ctx,
+        time,
+        px,
+        py,
+        cursor,
+        fieldBackIn,
+        meadowIn,
+        reduceMotion,
+        true,
+      );
+    } else {
+      field.drawBack(ctx, time, px, py, cursor, fieldBackIn, meadowIn, reduceMotion);
+      atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+
+      /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
+      if (formationActive) {
+        formation.drawGround(ctx, time, px, py, reduceMotion);
+        formation.drawBack(ctx, time, px, py, cursor, reduceMotion);
+      }
     }
 
     /* ---- The crystal bloom remains the luminous focal point ---- */
@@ -279,11 +324,16 @@ export function createCosmicScene(canvas) {
     }
     if (!reduceMotion) awakening.drawFront(ctx, time, px, py, cursor, false);
 
+    /* ---- Milestone 8: ripples, release sparks and lake fireflies ---- */
+    if (lakeActive) {
+      lake.drawFront(ctx, time, px, py, cursor, reduceMotion);
+    }
+
     /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
     field.drawFront(ctx, time, px, py, cursor, fieldFrontIn, reduceMotion);
     atmosphere.drawFront(ctx, t, airIn, cursor, px, py, reduceMotion);
 
-    /* ---- Milestones 6–7: floating crystals converge, pulse and form the bloom ---- */
+    /* ---- Milestones 6–8: crystals, bloom energy and ambient motes ---- */
     if (formationActive) {
       formation.drawFront(ctx, time, px, py, cursor, reduceMotion);
     } else {

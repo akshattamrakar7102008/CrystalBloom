@@ -1,4 +1,4 @@
-import { clamp, gaussian } from '../core/random.js?v=7';
+import { clamp, gaussian } from '../core/random.js?v=8';
 
 /**
  * Normalised composition shared by the baked backdrop and living particles.

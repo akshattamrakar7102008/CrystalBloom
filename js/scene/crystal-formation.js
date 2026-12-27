@@ -1,8 +1,8 @@
-import { clamp, createRng, lerp } from '../core/random.js?v=7';
-import { SHARDS } from './crystal-shards.js?v=7';
-import { flowerLayoutFor } from './flower.js?v=7';
-import { COLORS, rgba } from './palette.js?v=7';
-import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=7';
+import { clamp, createRng, lerp } from '../core/random.js?v=8';
+import { SHARDS } from './crystal-shards.js?v=8';
+import { flowerLayoutFor } from './flower.js?v=8';
+import { COLORS, rgba } from './palette.js?v=8';
+import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=8';
 
 const TAU = Math.PI * 2;
 const START = SHARDS.formationStart;

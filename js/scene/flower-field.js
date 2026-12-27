@@ -1,7 +1,7 @@
-import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=7';
-import { flowerLayoutFor } from './flower.js?v=7';
-import { mixColor, rgba } from './palette.js?v=7';
-import { flareSprite, glowSprite } from './sprites.js?v=7';
+import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=8';
+import { flowerLayoutFor } from './flower.js?v=8';
+import { mixColor, rgba } from './palette.js?v=8';
+import { flareSprite, glowSprite } from './sprites.js?v=8';
 
 const TAU = Math.PI * 2;
 const SPRITE_SIZE = 288;
@@ -279,10 +279,10 @@ function meadowSurface(u, base, amp) {
   return base - amp * (0.72 * roll + 0.42 * swell + 0.34 * edge);
 }
 
-function buildMeadow(width, height, dpr, base, amp) {
+function buildMeadow(width, height, dpr, base, amp, regionTopFraction = MEADOW_REGION_TOP) {
   const overW = Math.ceil(width * OVERSCAN);
   const margin = (overW - width) * 0.5;
-  const regionTop = Math.round(height * MEADOW_REGION_TOP);
+  const regionTop = Math.round(height * regionTopFraction);
   const regionH = Math.max(2, height - regionTop);
   const bakeDpr = Math.min(Math.max(1, dpr), 1.4);
 
@@ -818,6 +818,9 @@ export function createFlowerField() {
   let meadow = null;
   let meadowBase = 0;
   let meadowAmp = 12;
+  let lakeMeadow = null;
+  let lakeMeadowBase = 0;
+  let lakeMeadowAmp = 12;
   let backFlowers = [];
   let frontFlowers = [];
 
@@ -829,13 +832,33 @@ export function createFlowerField() {
     meadowBase = meadowBaseFor(layout, height);
     meadowAmp = clamp(height * 0.03, 12, 30);
     meadow = buildMeadow(width, height, _dpr, meadowBase, meadowAmp);
+
+    /* Milestone 8: a low luminous lake bank keeps the water and mirror clear. */
+    lakeMeadowBase = height * 0.985;
+    lakeMeadowAmp = clamp(height * 0.016, 8, 18);
+    lakeMeadow = buildMeadow(width, height, _dpr, lakeMeadowBase, lakeMeadowAmp, 0.78);
+
     backFlowers = buildBackFlowers(width, height);
     frontFlowers = buildFrontFlowers(width, height);
   }
 
   /** Meadow + back blossoms: composited after the mountains, before the bloom. */
-  function drawBack(ctx, time, pointerX, pointerY, cursor, fieldProgress, meadowProgress, reduceMotion = false) {
-    if (!meadow) return;
+  function drawBack(
+    ctx,
+    time,
+    pointerX,
+    pointerY,
+    cursor,
+    fieldProgress,
+    meadowProgress,
+    reduceMotion = false,
+    lakeMode = false,
+  ) {
+    const useLake = lakeMode && lakeMeadow;
+    const activeMeadow = useLake ? lakeMeadow : meadow;
+    const activeBase = useLake ? lakeMeadowBase : meadowBase;
+    const activeAmp = useLake ? lakeMeadowAmp : meadowAmp;
+    if (!activeMeadow) return;
     const t = reduceMotion ? 0 : time;
     const px = reduceMotion ? 0 : pointerX;
     const py = reduceMotion ? 0 : pointerY;
@@ -850,11 +873,11 @@ export function createFlowerField() {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
       ctx.drawImage(
-        meadow.canvas,
-        -meadow.margin + shiftX,
-        meadow.regionTop + shiftY + (1 - meadowProgress) * 16 * unit,
-        meadow.overW,
-        meadow.regionH,
+        activeMeadow.canvas,
+        -activeMeadow.margin + shiftX,
+        activeMeadow.regionTop + shiftY + (1 - meadowProgress) * 16 * unit,
+        activeMeadow.overW,
+        activeMeadow.regionH,
       );
       ctx.restore();
     }
@@ -867,7 +890,7 @@ export function createFlowerField() {
       const alpha = flower.alpha * fieldProgress;
       if (alpha <= 0.004) continue;
       const rootX = flower.u * width + shiftX;
-      const rootY = meadowSurface(flower.u, meadowBase, meadowAmp) + flower.rootOffset + shiftY + rise;
+      const rootY = meadowSurface(flower.u, activeBase, activeAmp) + flower.rootOffset + shiftY + rise;
       drawFlower(ctx, flower, t, rootX, rootY, alpha, px, cur);
     }
   }
