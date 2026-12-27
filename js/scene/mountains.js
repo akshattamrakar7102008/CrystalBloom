@@ -1,6 +1,6 @@
-import { clamp, createNoise1D, fbm1D } from '../core/random.js?v=6';
-import { flowerLayoutFor } from './flower.js?v=6';
-import { mixColor, rgba } from './palette.js?v=6';
+import { clamp, createNoise1D, fbm1D } from '../core/random.js?v=7';
+import { flowerLayoutFor } from './flower.js?v=7';
+import { mixColor, rgba } from './palette.js?v=7';
 
 const OVERSCAN = 1.07;
 const REGION_TOP = 0.14;

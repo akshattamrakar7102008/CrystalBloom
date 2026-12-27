@@ -1,6 +1,6 @@
-import { clamp, createRng, gaussian } from '../core/random.js?v=6';
-import { COLORS, rgba } from './palette.js?v=6';
-import { starSprite } from './sprites.js?v=6';
+import { clamp, createRng, gaussian } from '../core/random.js?v=7';
+import { COLORS, rgba } from './palette.js?v=7';
+import { starSprite } from './sprites.js?v=7';
 
 const TAU = Math.PI * 2;
 

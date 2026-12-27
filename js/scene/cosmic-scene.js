@@ -1,17 +1,18 @@
-import { clamp, lerp } from '../core/random.js?v=6';
-import { createAtmosphere } from './atmosphere.js?v=6';
-import { createAurora } from './aurora.js?v=6';
-import { AWAKENING, createAwakening } from './awakening.js?v=6';
-import { createBackdrop } from './backdrop.js?v=6';
-import { SHARDS, createCrystalShards } from './crystal-shards.js?v=6';
-import { createFlowerField } from './flower-field.js?v=6';
-import { createFlower, flowerLayoutFor } from './flower.js?v=6';
-import { qualityFor } from './field.js?v=6';
-import { createMeteorLayer } from './meteors.js?v=6';
-import { createMountains } from './mountains.js?v=6';
-import { createNebula } from './nebula.js?v=6';
-import { createNetworkLayer } from './network.js?v=6';
-import { createParticleLayer } from './particles.js?v=6';
+import { clamp, lerp } from '../core/random.js?v=7';
+import { createAtmosphere } from './atmosphere.js?v=7';
+import { createAurora } from './aurora.js?v=7';
+import { AWAKENING, createAwakening } from './awakening.js?v=7';
+import { createBackdrop } from './backdrop.js?v=7';
+import { createCrystalFormation } from './crystal-formation.js?v=7';
+import { SHARDS, createCrystalShards } from './crystal-shards.js?v=7';
+import { createFlowerField } from './flower-field.js?v=7';
+import { createFlower, flowerLayoutFor } from './flower.js?v=7';
+import { qualityFor } from './field.js?v=7';
+import { createMeteorLayer } from './meteors.js?v=7';
+import { createMountains } from './mountains.js?v=7';
+import { createNebula } from './nebula.js?v=7';
+import { createNetworkLayer } from './network.js?v=7';
+import { createParticleLayer } from './particles.js?v=7';
 
 const PIXEL_BUDGET = 9_000_000;
 
@@ -22,7 +23,9 @@ const PIXEL_BUDGET = 9_000_000;
  *
  * Milestone 6: once that 11-second landscape completes (SHARDS.start), the
  * meadow dissolves back into deep space and two floating crystal forms emerge.
- * Reduced motion settles straight on the static floating-crystal composition.
+ * Milestone 7: at SHARDS.formationStart those clusters converge into the
+ * crystal flower while a glowing cracked, reflective ground spreads beneath.
+ * Reduced motion settles straight on the finished crystal-flower composition.
  */
 const TRANSITION_DELAY = AWAKENING.landscapeStart;
 const TRANSITION_DURATION = 11;
@@ -51,6 +54,7 @@ export function createCosmicScene(canvas) {
   const flower = createFlower();
   const awakening = createAwakening();
   const shards = createCrystalShards();
+  const formation = createCrystalFormation(shards);
 
   /* Milestone 4 — magical landscape layers. */
   const aurora = createAurora();
@@ -110,6 +114,7 @@ export function createCosmicScene(canvas) {
     flower.resize(width, height, dpr, quality);
     awakening.resize(width, height, quality, layout);
     shards.resize(width, height, quality);
+    formation.resize(width, height, dpr, quality);
     network.resize(width, height, quality, dpr);
 
     aurora.resize(width, height);
@@ -196,16 +201,27 @@ export function createCosmicScene(canvas) {
       ? 1
       : clamp((time - TRANSITION_DELAY) / TRANSITION_DURATION, 0, 1);
 
-    /* Milestone 6: landscape presence dissolves back to deep space. */
-    const shardsState = reduceMotion ? null : shards.evaluate(time);
-    const landscapePresence = reduceMotion ? 0 : 1 - shardsState.landscapeOut;
+    /* Milestone 7: crystal formation takes over at the Milestone 6 hand-off. */
+    const formationState = formation.evaluate(time, reduceMotion);
+    const formationActive = formationState.active;
+    const shardsState =
+      reduceMotion || formationActive ? null : shards.evaluate(time);
+    const landscapePresence =
+      reduceMotion || formationActive ? 0 : 1 - shardsState.landscapeOut;
     const progress = reduceMotion ? 0 : baseProgress * landscapePresence;
 
     /* Milestone 5: particle flower -> crystal bloom -> network -> landscape. */
     const awakeningState = reduceMotion ? null : awakening.evaluate(time);
-    const flowerReveal = reduceMotion ? 1 : awakeningState.flowerReveal;
+    let flowerReveal = reduceMotion ? 1 : awakeningState.flowerReveal;
     const networkReveal = reduceMotion ? 1 : awakeningState.networkReveal;
-    const flowerOpacity = reduceMotion ? 0 : smoothstep(0.05, 0.85, landscapePresence);
+    let flowerOpacity = reduceMotion
+      ? 0
+      : smoothstep(0.05, 0.85, landscapePresence);
+    if (formationActive) {
+      flowerReveal = formationState.bloomReveal;
+      flowerOpacity = formationState.bloomOpacity;
+    }
+    const flowerTime = reduceMotion ? 0 : time;
 
     const skyIn = smoothstep(0.03, 0.5, progress);
     const auroraIn = smoothstep(0.08, 0.68, progress);
@@ -239,7 +255,9 @@ export function createCosmicScene(canvas) {
 
     particles.draw(ctx, t, dx, dy, cursor, particleAlpha);
     if (!reduceMotion) awakening.drawBack(ctx, time, px, py, cursor, false);
-    shards.drawBack(ctx, time, px, py, cursor, reduceMotion);
+    if (!formationActive) {
+      shards.drawBack(ctx, time, px, py, cursor, reduceMotion);
+    }
     network.draw(ctx, t, px, py, cursor, reduceMotion, networkAlpha);
     if (!reduceMotion) meteors.draw(ctx, width, height, t, meteorAlpha);
 
@@ -249,9 +267,15 @@ export function createCosmicScene(canvas) {
     field.drawBack(ctx, time, px, py, cursor, fieldBackIn, meadowIn, reduceMotion);
     atmosphere.drawMist(ctx, t, mistIn, dx, dy);
 
+    /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
+    if (formationActive) {
+      formation.drawGround(ctx, time, px, py, reduceMotion);
+      formation.drawBack(ctx, time, px, py, cursor, reduceMotion);
+    }
+
     /* ---- The crystal bloom remains the luminous focal point ---- */
     if (flowerOpacity > 0.002) {
-      flower.draw(ctx, time, px, py, flowerReveal, flowerOpacity);
+      flower.draw(ctx, flowerTime, px, py, flowerReveal, flowerOpacity);
     }
     if (!reduceMotion) awakening.drawFront(ctx, time, px, py, cursor, false);
 
@@ -259,8 +283,12 @@ export function createCosmicScene(canvas) {
     field.drawFront(ctx, time, px, py, cursor, fieldFrontIn, reduceMotion);
     atmosphere.drawFront(ctx, t, airIn, cursor, px, py, reduceMotion);
 
-    /* ---- Milestone 6: floating crystal forms sit above the dissolving scene ---- */
-    shards.drawFront(ctx, time, px, py, cursor, reduceMotion);
+    /* ---- Milestones 6–7: floating crystals converge, pulse and form the bloom ---- */
+    if (formationActive) {
+      formation.drawFront(ctx, time, px, py, cursor, reduceMotion);
+    } else {
+      shards.drawFront(ctx, time, px, py, cursor, reduceMotion);
+    }
   }
 
   return { resize, render, setPointer, setOrientation };
