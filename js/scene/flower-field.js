@@ -1,7 +1,7 @@
-import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=8';
-import { flowerLayoutFor } from './flower.js?v=8';
-import { mixColor, rgba } from './palette.js?v=8';
-import { flareSprite, glowSprite } from './sprites.js?v=8';
+import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=9';
+import { mixColor, rgba } from './palette.js?v=9';
+import { flareSprite, glowSprite } from './sprites.js?v=9';
 
 const TAU = Math.PI * 2;
 const SPRITE_SIZE = 288;
@@ -853,7 +853,9 @@ export function createFlowerField() {
     meadowProgress,
     reduceMotion = false,
     lakeMode = false,
+    presence = 1,
   ) {
+    if (presence <= 0.002) return;
     const useLake = lakeMode && lakeMeadow;
     const activeMeadow = useLake ? lakeMeadow : meadow;
     const activeBase = useLake ? lakeMeadowBase : meadowBase;
@@ -869,7 +871,7 @@ export function createFlowerField() {
 
     if (meadowProgress > 0.002) {
       ctx.save();
-      ctx.globalAlpha = clamp(meadowProgress, 0, 1);
+      ctx.globalAlpha = clamp(meadowProgress * presence, 0, 1);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
       ctx.drawImage(
@@ -887,7 +889,7 @@ export function createFlowerField() {
     const rise = (1 - fieldProgress) * 22 * unit;
     for (let i = 0; i < backFlowers.length; i += 1) {
       const flower = backFlowers[i];
-      const alpha = flower.alpha * fieldProgress;
+      const alpha = flower.alpha * fieldProgress * presence;
       if (alpha <= 0.004) continue;
       const rootX = flower.u * width + shiftX;
       const rootY = meadowSurface(flower.u, activeBase, activeAmp) + flower.rootOffset + shiftY + rise;
@@ -896,8 +898,17 @@ export function createFlowerField() {
   }
 
   /** Foreground framing blossoms: composited after the crystal flower. */
-  function drawFront(ctx, time, pointerX, pointerY, cursor, fieldProgress, reduceMotion = false) {
-    if (!frontFlowers.length || fieldProgress <= 0.002) return;
+  function drawFront(
+    ctx,
+    time,
+    pointerX,
+    pointerY,
+    cursor,
+    fieldProgress,
+    reduceMotion = false,
+    presence = 1,
+  ) {
+    if (!frontFlowers.length || fieldProgress <= 0.002 || presence <= 0.002) return;
     const t = reduceMotion ? 0 : time;
     const px = reduceMotion ? 0 : pointerX;
     const py = reduceMotion ? 0 : pointerY;
@@ -908,7 +919,7 @@ export function createFlowerField() {
 
     for (let i = 0; i < frontFlowers.length; i += 1) {
       const flower = frontFlowers[i];
-      const alpha = flower.alpha * fieldProgress;
+      const alpha = flower.alpha * fieldProgress * presence;
       if (alpha <= 0.004) continue;
       const rootX = flower.u * width + shiftX;
       const rootY = flower.rootY + shiftY;

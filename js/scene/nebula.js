@@ -1,5 +1,5 @@
-import { clamp } from '../core/random.js?v=8';
-import { rgba } from './palette.js?v=8';
+import { clamp } from '../core/random.js?v=9';
+import { rgba } from './palette.js?v=9';
 
 const TAU = Math.PI * 2;
 const OVERSCAN = 1.14;

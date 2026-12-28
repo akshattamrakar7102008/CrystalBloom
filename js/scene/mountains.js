@@ -1,6 +1,6 @@
-import { clamp, createNoise1D, fbm1D } from '../core/random.js?v=8';
-import { flowerLayoutFor } from './flower.js?v=8';
-import { mixColor, rgba } from './palette.js?v=8';
+import { clamp, createNoise1D, fbm1D } from '../core/random.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=9';
+import { mixColor, rgba } from './palette.js?v=9';
 
 const OVERSCAN = 1.07;
 const REGION_TOP = 0.14;
@@ -404,8 +404,8 @@ export function createMountains() {
    * @param {number} pointerX  Smoothed pointer X (-1..1).
    * @param {number} pointerY  Smoothed pointer Y (-1..1).
    */
-  function draw(ctx, time, progress, pointerX, pointerY) {
-    if (!layers.length || progress <= 0.001) return;
+  function draw(ctx, time, progress, pointerX, pointerY, presence = 1) {
+    if (!layers.length || progress <= 0.001 || presence <= 0.001) return;
 
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
@@ -433,7 +433,7 @@ export function createMountains() {
         Math.cos(time * 0.037 + i * 0.9) * (0.7 + depth * 1.1) * unit +
         (1 - appear) * (14 + i * 4) * unit;
 
-      ctx.globalAlpha = appear * layer.spec.alpha;
+      ctx.globalAlpha = appear * layer.spec.alpha * presence;
       ctx.drawImage(layer.canvas, left + dx, regionTop + dy, overW, regionH);
     }
 

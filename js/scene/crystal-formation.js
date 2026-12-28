@@ -1,8 +1,8 @@
-import { clamp, createRng, lerp } from '../core/random.js?v=8';
-import { SHARDS } from './crystal-shards.js?v=8';
-import { flowerLayoutFor } from './flower.js?v=8';
-import { COLORS, rgba } from './palette.js?v=8';
-import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=8';
+import { clamp, createRng, lerp } from '../core/random.js?v=9';
+import { SHARDS } from './crystal-shards.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=9';
+import { COLORS, rgba } from './palette.js?v=9';
+import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=9';
 
 const TAU = Math.PI * 2;
 const START = SHARDS.formationStart;
@@ -116,6 +116,8 @@ export function createCrystalFormation(shards) {
 
   const bezierScratch = { x: 0, y: 0 };
   const tipScreen = { x: 0, y: 0 };
+  const growthGlints = [];
+  let bloomVeilGradient = null;
 
   /* ------------------------------------------------------------------ */
   /*  Construction                                                       */
@@ -138,6 +140,7 @@ export function createCrystalFormation(shards) {
     /* Cracks open just below the bloom heart, across the ground plane. */
     originX = cx;
     originY = cy + radius * 0.64;
+    bloomVeilGradient = null;
 
     buildCracks();
     buildGround();
@@ -729,8 +732,19 @@ export function createCrystalFormation(shards) {
   /*  Timeline state                                                     */
   /* ------------------------------------------------------------------ */
 
+  let resolveKeyTime = NaN;
+  let resolveKeyReduce = null;
+  let resolveState = null;
+
   function resolve(time, reduceMotion) {
     const raw = Math.max(0, time);
+    if (
+      resolveState &&
+      raw === resolveKeyTime &&
+      reduceMotion === resolveKeyReduce
+    ) {
+      return resolveState;
+    }
     const active = reduceMotion ? true : raw >= FORMATION.start;
     const t = reduceMotion ? STILL_TIME : raw;
 
@@ -778,7 +792,7 @@ export function createCrystalFormation(shards) {
     else if (t >= FORMATION.pulseAt) phase = 'pulse';
     if (reduceMotion) phase = 'still';
 
-    return {
+    const state = {
       active,
       t,
       raw,
@@ -795,6 +809,10 @@ export function createCrystalFormation(shards) {
       settle,
       phase,
     };
+    resolveKeyTime = raw;
+    resolveKeyReduce = reduceMotion;
+    resolveState = state;
+    return state;
   }
 
   function evaluate(time, reduceMotion = false) {
@@ -858,11 +876,15 @@ export function createCrystalFormation(shards) {
         ctx.save();
         ctx.translate(x, sw.y);
         ctx.scale(1, 0.16);
-        const grad2 = ctx.createRadialGradient(0, 0, 0, 0, 0, hw);
-        grad2.addColorStop(0, rgba(sw.tint, a));
-        grad2.addColorStop(0.55, rgba(sw.tint, a * 0.4));
-        grad2.addColorStop(1, rgba(sw.tint, 0));
-        ctx.fillStyle = grad2;
+        if (!sw.gradient) {
+          const grad2 = ctx.createRadialGradient(0, 0, 0, 0, 0, hw);
+          grad2.addColorStop(0, rgba(sw.tint, 1));
+          grad2.addColorStop(0.55, rgba(sw.tint, 0.4));
+          grad2.addColorStop(1, rgba(sw.tint, 0));
+          sw.gradient = grad2;
+        }
+        ctx.globalAlpha = clamp(a, 0, 1);
+        ctx.fillStyle = sw.gradient;
         ctx.beginPath();
         ctx.arc(0, 0, hw, 0, TAU);
         ctx.fill();
@@ -882,20 +904,24 @@ export function createCrystalFormation(shards) {
     ctx.translate(cx, cy + radius * 0.06);
     ctx.scale(1, 0.94);
     const vr = radius * 1.5;
-    const grad = ctx.createRadialGradient(
-      0,
-      0,
-      radius * 0.1,
-      0,
-      0,
-      vr,
-    );
-    grad.addColorStop(0, rgba([3, 6, 18], vAlpha));
-    grad.addColorStop(0.5, rgba([3, 6, 18], vAlpha * 0.92));
-    grad.addColorStop(0.78, rgba([3, 6, 18], vAlpha * 0.52));
-    grad.addColorStop(0.9, rgba([3, 6, 18], vAlpha * 0.16));
-    grad.addColorStop(1, rgba([3, 6, 18], 0));
-    ctx.fillStyle = grad;
+    if (!bloomVeilGradient) {
+      const grad = ctx.createRadialGradient(
+        0,
+        0,
+        radius * 0.1,
+        0,
+        0,
+        vr,
+      );
+      grad.addColorStop(0, rgba([3, 6, 18], 1));
+      grad.addColorStop(0.5, rgba([3, 6, 18], 0.92));
+      grad.addColorStop(0.78, rgba([3, 6, 18], 0.52));
+      grad.addColorStop(0.9, rgba([3, 6, 18], 0.16));
+      grad.addColorStop(1, rgba([3, 6, 18], 0));
+      bloomVeilGradient = grad;
+    }
+    ctx.globalAlpha = vAlpha;
+    ctx.fillStyle = bloomVeilGradient;
     ctx.beginPath();
     ctx.arc(0, 0, vr, 0, TAU);
     ctx.fill();
@@ -908,7 +934,8 @@ export function createCrystalFormation(shards) {
     const allPath = new Path2D();
     const innerPath = new Path2D();
     const forkPath = new Path2D();
-    const glints = [];
+    const glints = growthGlints;
+    glints.length = 0;
     let any = false;
     let forkCount = 0;
 
@@ -1622,7 +1649,7 @@ export function createCrystalFormation(shards) {
 
   function drawBack(ctx, time, px = 0, py = 0, cursor = null, reduceMotion = false) {
     const s = resolve(time, reduceMotion);
-    if (!s.active) return;
+    if (!s.active || s.t >= FORMATION.budEnd) return;
     const pose = crystalPose(s.t, px, py, cursor, s);
     if (!pose) return;
     const { primary, companion } = pose;
@@ -1647,41 +1674,53 @@ export function createCrystalFormation(shards) {
     }
   }
 
-  function drawFront(ctx, time, px = 0, py = 0, cursor = null, reduceMotion = false) {
+  function drawFront(
+    ctx,
+    time,
+    px = 0,
+    py = 0,
+    cursor = null,
+    reduceMotion = false,
+    presence = 1,
+  ) {
     const s = resolve(time, reduceMotion);
     if (!s.active) return;
     const t = s.t;
 
     drawPulseBehind(ctx, t, s);
 
-    const pose = crystalPose(t, px, py, cursor, s);
-    if (pose) {
-      const { primary, companion } = pose;
-      if (primary.alpha > 0.002) {
-        shards.drawFormationFront(ctx, t, 'primary', {
-          x: primary.x,
-          y: primary.y,
-          scale: primary.scale,
-          alpha: primary.alpha,
-          rotation: primary.rotation,
-          coreBoost: primary.boost,
-        });
-      }
-      if (companion.alpha > 0.002) {
-        shards.drawFormationFront(ctx, t, 'companion', {
-          x: companion.x,
-          y: companion.y,
-          scale: companion.scale,
-          alpha: companion.alpha,
-          rotation: companion.rotation,
-          coreBoost: companion.boost,
-        });
+    /* Both converging crystals have dissolved by the end of the bloom; skip
+       handoff lookup and pose maths for the rest of M7/M8/M9. */
+    if (t < FORMATION.budEnd) {
+      const pose = crystalPose(t, px, py, cursor, s);
+      if (pose) {
+        const { primary, companion } = pose;
+        if (primary.alpha > 0.002) {
+          shards.drawFormationFront(ctx, t, 'primary', {
+            x: primary.x,
+            y: primary.y,
+            scale: primary.scale,
+            alpha: primary.alpha,
+            rotation: primary.rotation,
+            coreBoost: primary.boost,
+          });
+        }
+        if (companion.alpha > 0.002) {
+          shards.drawFormationFront(ctx, t, 'companion', {
+            x: companion.x,
+            y: companion.y,
+            scale: companion.scale,
+            alpha: companion.alpha,
+            rotation: companion.rotation,
+            coreBoost: companion.boost,
+          });
+        }
       }
     }
 
     drawFlakes(ctx, t);
     drawBurst(ctx, t);
-    drawAmbient(ctx, t, s.ambientAlpha);
+    drawAmbient(ctx, t, s.ambientAlpha * clamp(presence, 0, 1));
   }
 
   return {

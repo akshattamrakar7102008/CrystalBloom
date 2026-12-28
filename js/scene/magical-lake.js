@@ -1,8 +1,8 @@
-import { clamp, createRng, lerp } from '../core/random.js?v=8';
-import { FORMATION } from './crystal-formation.js?v=8';
-import { flowerLayoutFor } from './flower.js?v=8';
-import { COLORS, rgba } from './palette.js?v=8';
-import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=8';
+import { clamp, createRng, lerp } from '../core/random.js?v=9';
+import { FORMATION } from './crystal-formation.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=9';
+import { COLORS, rgba } from './palette.js?v=9';
+import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=9';
 
 const TAU = Math.PI * 2;
 const START = FORMATION.settleAt + 0.35;
@@ -25,10 +25,12 @@ export const MAGICAL = Object.freeze({
   lakeEnd: START + 5.15,
   landscapeEnd: START + 5.75,
   settleAt: START + 6.35,
+  /* Fixed story time shown by the reduced-motion finished still. */
+  stillAt: START + 6.35 + 1.7,
 });
 
 /* Fixed animation time used for the reduced-motion finished still. */
-const STILL_TIME = MAGICAL.settleAt + 1.7;
+const STILL_TIME = MAGICAL.stillAt;
 
 /* Vertical compression of the water-plane ripples and reveal front. */
 const WATER_SQUASH = 0.46;
@@ -541,8 +543,22 @@ export function createMagicalLake() {
   /*  Timeline                                                           */
   /* ------------------------------------------------------------------ */
 
-  function resolve(time, reduceMotion) {
+  let resolveKeyTime = NaN;
+  let resolveKeyReduce = null;
+  let resolveKeyPresence = NaN;
+  let resolveState = null;
+
+  function resolve(time, reduceMotion, presence = 1) {
     const raw = Math.max(0, time);
+    const visualPresence = clamp(presence, 0, 1);
+    if (
+      resolveState &&
+      raw === resolveKeyTime &&
+      reduceMotion === resolveKeyReduce &&
+      visualPresence === resolveKeyPresence
+    ) {
+      return resolveState;
+    }
     const active = reduceMotion ? true : raw >= MAGICAL.start;
     const t = reduceMotion ? STILL_TIME : raw;
 
@@ -605,10 +621,11 @@ export function createMagicalLake() {
       else phase = 'final';
     }
 
-    return {
+    const state = {
       active,
       phase,
       reduceMotion,
+      presence: visualPresence,
       t,
       bloomGather,
       release,
@@ -629,10 +646,16 @@ export function createMagicalLake() {
       airIn,
       fireflyAlpha,
     };
+
+    resolveKeyTime = raw;
+    resolveKeyReduce = reduceMotion;
+    resolveKeyPresence = visualPresence;
+    resolveState = state;
+    return state;
   }
 
-  function evaluate(time, reduceMotion = false) {
-    const s = resolve(time, reduceMotion);
+  function evaluate(time, reduceMotion = false, presence = 1) {
+    const s = resolve(time, reduceMotion, presence);
     return {
       active: s.active,
       phase: s.phase,
@@ -681,7 +704,7 @@ export function createMagicalLake() {
         py * 3 * unit;
       const bw = width * b.w * 2;
       const bh = regionH * b.h * 2;
-      ctx.globalAlpha = clamp((b.alpha * breathe * s.lake) / 0.68, 0, 1);
+      ctx.globalAlpha = clamp((b.alpha * breathe * s.lake * s.presence) / 0.68, 0, 1);
       ctx.drawImage(glowSprite(b.tint), x - bw * 0.5, y - bh * 0.5, bw, bh);
     }
     ctx.globalAlpha = 1;
@@ -690,7 +713,7 @@ export function createMagicalLake() {
     for (let i = 0; i < mirrorBands.length; i += 1) {
       const b = mirrorBands[i];
       const pulse = 0.55 + 0.45 * Math.sin(t * b.speed + b.phase);
-      const alpha = b.alpha * pulse * s.lake;
+      const alpha = b.alpha * pulse * s.lake * s.presence;
       if (alpha <= 0.004) continue;
       const bw = radius * b.w;
       const bh = radius * b.h;
@@ -720,7 +743,8 @@ export function createMagicalLake() {
       ctx.ellipse(cx, revealY, Math.max(1, revealR), Math.max(1, revealR * WATER_SQUASH), 0, 0, TAU);
       ctx.clip();
     }
-    ctx.globalAlpha = s.lake >= 0.999 ? 1 : Math.min(1, s.lake * 1.3 + 0.08);
+    ctx.globalAlpha =
+      (s.lake >= 0.999 ? 1 : Math.min(1, s.lake * 1.3 + 0.08)) * s.presence;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
     ctx.drawImage(lakeCanvas, 0, lakeTop, width, regionH);
@@ -733,7 +757,7 @@ export function createMagicalLake() {
   }
 
   function drawLakeFrontRing(ctx, s, revealR) {
-    const fade = Math.sin(Math.PI * clamp(s.lake, 0, 1));
+    const fade = Math.sin(Math.PI * clamp(s.lake, 0, 1)) * s.presence;
     if (fade <= 0.004) return;
     ctx.save();
     ctx.beginPath();
@@ -777,7 +801,7 @@ export function createMagicalLake() {
     for (let i = 0; i < ripples.length; i += 1) {
       const r = ripples[i];
       const wave = 0.5 + 0.5 * Math.sin(t * r.speed + r.phase);
-      const alpha = r.alpha * Math.pow(wave, 2.4) * s.lake;
+      const alpha = r.alpha * Math.pow(wave, 2.4) * s.lake * s.presence;
       if (alpha <= 0.006) continue;
       const depth = r.depth;
       const x =
@@ -809,7 +833,7 @@ export function createMagicalLake() {
     for (let i = 0; i < glints.length; i += 1) {
       const g = glints[i];
       const twinkle = Math.pow(0.5 + 0.5 * Math.sin(t * g.speed + g.phase), 3);
-      const alpha = g.alpha * (0.2 + 0.8 * twinkle) * s.lake;
+      const alpha = g.alpha * (0.2 + 0.8 * twinkle) * s.lake * s.presence;
       if (alpha <= 0.008) continue;
       const x =
         g.u * width +
@@ -838,14 +862,16 @@ export function createMagicalLake() {
   /* ------------------------------------------------------------------ */
 
   function drawBloomBack(ctx, s, px, py) {
-    if (s.reduceMotion) return;
+    if (s.reduceMotion || s.presence <= 0.002) return;
     const t = s.t;
     const gather = s.bloomGather;
     const since = s.releaseSince;
+    /* Every gather/release/afterglow transient has ended by this point. */
+    if (since > 4.3) return;
     const auraAlpha =
-      since < 0
+      (since < 0
         ? gather * 0.92
-        : clamp(s.release * 0.74 + s.releaseBurst * 0.24, 0, 1);
+        : clamp(s.release * 0.74 + s.releaseBurst * 0.24, 0, 1)) * s.presence;
 
     if (auraAlpha > 0.004) {
       ctx.save();
@@ -867,7 +893,9 @@ export function createMagicalLake() {
       if (since >= 0) {
         const bloomR = radius * (1.2 + 0.7 * s.release + 0.16 * s.releaseBurst);
         const bloomA =
-          clamp(s.release * 0.46 + s.releaseBurst * 0.16, 0, 0.56) * smoothstep(0, 0.08, since);
+          clamp(s.release * 0.46 + s.releaseBurst * 0.16, 0, 0.56) *
+          smoothstep(0, 0.08, since) *
+          s.presence;
         if (bloomA > 0.004) {
           const coreBloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, bloomR);
           coreBloom.addColorStop(0, rgba([255, 246, 250], bloomA));
@@ -912,7 +940,8 @@ export function createMagicalLake() {
     /* A thin ring of light contracts around the bloom as energy gathers. */
     if (since < 0 && gather > 0.04) {
       const chargeR = radius * lerp(2.5, 1.3, easeInOutCubic(gather));
-      const chargeFade = smoothstep(0.04, 0.32, gather) * (0.5 + 0.5 * gather);
+      const chargeFade =
+        smoothstep(0.04, 0.32, gather) * (0.5 + 0.5 * gather) * s.presence;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.translate(cx, cy);
@@ -936,17 +965,21 @@ export function createMagicalLake() {
   }
 
   function drawBloomFront(ctx, s, px, py) {
-    if (s.reduceMotion) return;
+    if (s.reduceMotion || s.presence <= 0.002) return;
+    if (s.releaseSince > 4.3) return;
     drawGatherMotes(ctx, s, px, py, true);
     drawBurstSparks(ctx, s, px, py, true);
   }
 
   function drawGatherMotes(ctx, s, px, py, front) {
+    if (s.presence <= 0.002) return;
     const gather = s.bloomGather;
     if (gather <= 0.002) return;
     const since = s.releaseSince;
+    if (since > 4.3) return;
     const fade =
-      since < 0 ? smoothstep(0.02, 0.32, gather) : Math.exp(-since * 4.2);
+      (since < 0 ? smoothstep(0.02, 0.32, gather) : Math.exp(-since * 4.2)) *
+      s.presence;
     if (fade <= 0.006) return;
     const t = s.t;
     const inward = 1 - 0.35 * easeInOutCubic(gather);
@@ -986,7 +1019,7 @@ export function createMagicalLake() {
 
   function drawReleaseRings(ctx, s) {
     const since = s.releaseSince;
-    if (since < 0 || since > 2.05) return;
+    if (since < 0 || since > 2.05 || s.presence <= 0.002) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < rings.length; i += 1) {
@@ -995,7 +1028,7 @@ export function createMagicalLake() {
       if (local <= 0 || local >= 1) continue;
       const e = easeOutCubic(local);
       const r = radius * lerp(ring.from, ring.to, e);
-      const fade = Math.pow(1 - local, 1.6) * ring.alpha;
+      const fade = Math.pow(1 - local, 1.6) * ring.alpha * s.presence;
       const ry = r * ring.squash;
       ctx.save();
       ctx.translate(cx, cy + radius * 0.03);
@@ -1014,7 +1047,7 @@ export function createMagicalLake() {
 
   function drawBurstSparks(ctx, s, px, py, front) {
     const since = s.releaseSince;
-    if (since < 0 || since > 4.2) return;
+    if (since < 0 || since > 4.2 || s.presence <= 0.002) return;
     const t = s.t;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1040,7 +1073,7 @@ export function createMagicalLake() {
         py * 5 * unit;
       const fade = Math.pow(1 - local, 1.4) * smoothstep(0, 0.06, local);
       const twinkle = 0.68 + 0.32 * Math.sin(t * 6.5 + p.phase);
-      const alpha = clamp(fade * p.alpha * twinkle, 0, 1);
+      const alpha = clamp(fade * p.alpha * twinkle * s.presence, 0, 1);
       if (alpha <= 0.012) continue;
       const size = p.size * (0.74 + 0.38 * (1 - local));
       ctx.globalAlpha = alpha;
@@ -1063,7 +1096,7 @@ export function createMagicalLake() {
   }
 
   function drawFireflies(ctx, s, px, py, front) {
-    const baseAlpha = s.fireflyAlpha;
+    const baseAlpha = s.fireflyAlpha * s.presence;
     if (baseAlpha <= 0.004) return;
     const t = s.t;
     ctx.save();
@@ -1104,16 +1137,32 @@ export function createMagicalLake() {
   /*  Public layers                                                      */
   /* ------------------------------------------------------------------ */
 
-  function drawBack(ctx, time, px = 0, py = 0, cursor = null, reduceMotion = false) {
-    const s = resolve(time, reduceMotion);
-    if (!s.active) return;
+  function drawBack(
+    ctx,
+    time,
+    px = 0,
+    py = 0,
+    cursor = null,
+    reduceMotion = false,
+    presence = 1,
+  ) {
+    const s = resolve(time, reduceMotion, presence);
+    if (!s.active || s.presence <= 0.002) return;
     drawLakeBack(ctx, s, px, py);
     drawBloomBack(ctx, s, px, py);
   }
 
-  function drawFront(ctx, time, px = 0, py = 0, cursor = null, reduceMotion = false) {
-    const s = resolve(time, reduceMotion);
-    if (!s.active) return;
+  function drawFront(
+    ctx,
+    time,
+    px = 0,
+    py = 0,
+    cursor = null,
+    reduceMotion = false,
+    presence = 1,
+  ) {
+    const s = resolve(time, reduceMotion, presence);
+    if (!s.active || s.presence <= 0.002) return;
     if (s.lake > 0.0005) drawLakeOverlay(ctx, s, px, py);
     drawBloomFront(ctx, s, px, py);
     drawFireflies(ctx, s, px, py, false);

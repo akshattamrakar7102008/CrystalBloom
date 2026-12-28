@@ -1,19 +1,20 @@
-import { clamp, lerp } from '../core/random.js?v=8';
-import { createAtmosphere } from './atmosphere.js?v=8';
-import { createAurora } from './aurora.js?v=8';
-import { AWAKENING, createAwakening } from './awakening.js?v=8';
-import { createBackdrop } from './backdrop.js?v=8';
-import { createCrystalFormation } from './crystal-formation.js?v=8';
-import { SHARDS, createCrystalShards } from './crystal-shards.js?v=8';
-import { createFlowerField } from './flower-field.js?v=8';
-import { createFlower, flowerLayoutFor } from './flower.js?v=8';
-import { qualityFor } from './field.js?v=8';
-import { createMagicalLake } from './magical-lake.js?v=8';
-import { createMeteorLayer } from './meteors.js?v=8';
-import { createMountains } from './mountains.js?v=8';
-import { createNebula } from './nebula.js?v=8';
-import { createNetworkLayer } from './network.js?v=8';
-import { createParticleLayer } from './particles.js?v=8';
+import { clamp, lerp } from '../core/random.js?v=9';
+import { createAtmosphere } from './atmosphere.js?v=9';
+import { createAurora } from './aurora.js?v=9';
+import { AWAKENING, createAwakening } from './awakening.js?v=9';
+import { createBackdrop } from './backdrop.js?v=9';
+import { createCrystalFormation } from './crystal-formation.js?v=9';
+import { SHARDS, createCrystalShards } from './crystal-shards.js?v=9';
+import { createFlowerField } from './flower-field.js?v=9';
+import { createFlower, flowerLayoutFor } from './flower.js?v=9';
+import { qualityFor } from './field.js?v=9';
+import { createMagicalLake } from './magical-lake.js?v=9';
+import { resolveReturn } from './loop-timeline.js?v=9';
+import { createMeteorLayer } from './meteors.js?v=9';
+import { createMountains } from './mountains.js?v=9';
+import { createNebula } from './nebula.js?v=9';
+import { createNetworkLayer } from './network.js?v=9';
+import { createParticleLayer } from './particles.js?v=9';
 
 const PIXEL_BUDGET = 9_000_000;
 
@@ -33,6 +34,21 @@ const PIXEL_BUDGET = 9_000_000;
  */
 const TRANSITION_DELAY = AWAKENING.landscapeStart;
 const TRANSITION_DURATION = 11;
+
+/* Reduced motion always shows the settled final tableau, never the return. */
+const NO_RETURN = Object.freeze({
+  returning: false,
+  progress: 0,
+  cosmicRecovery: 0,
+  network: 1,
+  formation: 1,
+  field: 1,
+  atmosphere: 1,
+  lake: 1,
+  mountains: 1,
+  aurora: 1,
+  flower: 1,
+});
 
 function smoothstep(edge0, edge1, value) {
   const t = clamp((value - edge0) / Math.max(1e-6, edge1 - edge0), 0, 1);
@@ -143,8 +159,17 @@ export function createCosmicScene(canvas) {
     tilt.active = true;
   }
 
-  function render(time, dt = 0, reduceMotion = false) {
+  function render(
+    time,
+    dt = 0,
+    reduceMotion = false,
+    ambientTime = time,
+    cycleIndex = 0,
+  ) {
     if (!quality) return;
+
+    const story = Math.max(0, time);
+    const ambient = Math.max(0, ambientTime);
 
     if (reduceMotion) {
       pointer.x = 0;
@@ -158,11 +183,11 @@ export function createCosmicScene(canvas) {
       tilt.targetX = 0;
       tilt.targetY = 0;
       tilt.active = false;
-      drift.x = 0;
-      drift.y = 0;
       cursor.x = 0;
       cursor.y = 0;
       cursor.power = 0;
+      /* `drift` is intentionally preserved: with the ambient clock frozen it
+         keeps the reduced-motion sky in the exact phase it had on toggle. */
     } else {
       const step = Math.max(0, dt);
       const ease = 1 - Math.exp(-step * 4.2);
@@ -176,8 +201,10 @@ export function createCosmicScene(canvas) {
       tilt.y += (tilt.targetY - tilt.y) * easeTilt;
 
       /* Slow Lissajous drift keeps the sky breathing when nobody is steering. */
-      const autoX = Math.sin(time * 0.083) * 0.3 + Math.sin(time * 0.029 + 1.4) * 0.1;
-      const autoY = Math.cos(time * 0.067 + 0.6) * 0.24 + Math.cos(time * 0.023 + 2.1) * 0.08;
+      const autoX =
+        Math.sin(ambient * 0.083) * 0.3 + Math.sin(ambient * 0.029 + 1.4) * 0.1;
+      const autoY =
+        Math.cos(ambient * 0.067 + 0.6) * 0.24 + Math.cos(ambient * 0.023 + 2.1) * 0.08;
       const steerX = pointer.active ? pointer.x : tilt.active ? tilt.x * 0.9 : 0;
       const steerY = pointer.active ? pointer.y : tilt.active ? tilt.y * 0.9 : 0;
       const autoWeight = pointer.active || tilt.active ? 0.7 : 1;
@@ -202,25 +229,40 @@ export function createCosmicScene(canvas) {
      * no moving particles or landscape); otherwise the cosmic stage holds
      * briefly and each layer resolves in a staggered, continuous arc.
      */
-    const t = reduceMotion ? 0 : time;
+    const t = reduceMotion ? 0 : story;
     const baseProgress = reduceMotion
       ? 1
-      : clamp((time - TRANSITION_DELAY) / TRANSITION_DURATION, 0, 1);
+      : clamp((story - TRANSITION_DELAY) / TRANSITION_DURATION, 0, 1);
+    const returnState = reduceMotion ? NO_RETURN : resolveReturn(story);
+    const cosmicRecovery = returnState.cosmicRecovery;
+
+    /*
+     * Milestone 9: independent return presences fade each world layer without
+     * rewinding any milestone progress or geometry. They are 1 before the
+     * return and reach exact 0 before the seam.
+     */
+    const pAurora = returnState.aurora;
+    const pAtmosphere = returnState.atmosphere;
+    const pField = returnState.field;
+    const pLake = returnState.lake;
+    const pMountains = returnState.mountains;
+    const pFormation = returnState.formation;
+    const pNetwork = returnState.network;
 
     /* Milestone 7: crystal formation takes over at the Milestone 6 hand-off. */
-    const formationState = formation.evaluate(time, reduceMotion);
+    const formationState = formation.evaluate(story, reduceMotion);
     const formationActive = formationState.active;
     /* Milestone 8: the settled crystal formation becomes the magical lake. */
-    const lakeState = lake.evaluate(time, reduceMotion);
+    const lakeState = lake.evaluate(story, reduceMotion, pLake);
     const lakeActive = lakeState.active;
     const shardsState =
-      reduceMotion || formationActive ? null : shards.evaluate(time);
+      reduceMotion || formationActive ? null : shards.evaluate(story);
     const landscapePresence =
       reduceMotion || formationActive ? 0 : 1 - shardsState.landscapeOut;
     const progress = reduceMotion ? 0 : baseProgress * landscapePresence;
 
     /* Milestone 5: particle flower -> crystal bloom -> network -> landscape. */
-    const awakeningState = reduceMotion ? null : awakening.evaluate(time);
+    const awakeningState = reduceMotion ? null : awakening.evaluate(story);
     let flowerReveal = reduceMotion ? 1 : awakeningState.flowerReveal;
     const networkReveal = reduceMotion ? 1 : awakeningState.networkReveal;
     let flowerOpacity = reduceMotion
@@ -230,7 +272,8 @@ export function createCosmicScene(canvas) {
       flowerReveal = formationState.bloomReveal;
       flowerOpacity = formationState.bloomOpacity;
     }
-    const flowerTime = reduceMotion ? 0 : time;
+    flowerOpacity *= returnState.flower;
+    const flowerTime = reduceMotion ? 0 : story;
 
     /*
      * Milestone 8 reuses the Milestone 4 landscape layers from the timeline
@@ -238,11 +281,13 @@ export function createCosmicScene(canvas) {
      * keeps its original progress curve.
      */
     const worldMix = lakeState.world;
-    const skyIn = Math.max(smoothstep(0.03, 0.5, progress), lakeState.skyIn);
-    const auroraIn = Math.max(smoothstep(0.08, 0.68, progress), lakeState.auroraIn);
-    const ambientIn = Math.max(smoothstep(0.2, 0.78, progress), lakeState.ambientIn);
+    const skyIn = Math.max(smoothstep(0.03, 0.5, progress), lakeState.skyIn) * pAurora;
+    const auroraIn =
+      Math.max(smoothstep(0.08, 0.68, progress), lakeState.auroraIn) * pAurora;
+    const ambientIn =
+      Math.max(smoothstep(0.2, 0.78, progress), lakeState.ambientIn) * pAtmosphere;
     const meadowIn = Math.max(smoothstep(0.32, 0.82, progress), lakeState.meadowIn);
-    const mistIn = Math.max(smoothstep(0.34, 0.88, progress), lakeState.mistIn);
+    const mistIn = Math.max(smoothstep(0.34, 0.88, progress), lakeState.mistIn) * pAtmosphere;
     const fieldBackIn = Math.max(
       smoothstep(0.42, 0.93, progress),
       lakeState.fieldBackIn,
@@ -251,70 +296,106 @@ export function createCosmicScene(canvas) {
       smoothstep(0.5, 0.98, progress),
       lakeState.fieldFrontIn,
     );
-    const airIn = Math.max(smoothstep(0.34, 0.92, progress), lakeState.airIn);
+    const airIn =
+      Math.max(smoothstep(0.34, 0.92, progress), lakeState.airIn) * pAtmosphere;
 
-    /* Milestones 1–3 recede gracefully rather than switching off. */
-    const cosmic = Math.max(smoothstep(0.05, 0.8, progress), worldMix);
+    /* Milestones 1–3 recede gracefully and recover as the return completes. */
+    const finalCosmic = Math.max(smoothstep(0.05, 0.8, progress), worldMix);
+    const cosmic = finalCosmic * (1 - cosmicRecovery);
     const backdropAlpha = lerp(1, 0.92, cosmic);
     const nebulaAlpha = lerp(1, 0.36, cosmic);
     const particleAlpha = lerp(1, 0.62, cosmic);
     const networkAlpha =
       (lakeActive
         ? lerp(1, 0.07, worldMix) * (1 - 0.32 * lakeState.bloomGather * (1 - worldMix))
-        : lerp(1, 0.14, cosmic)) * networkReveal;
+        : lerp(1, 0.14, cosmic)) *
+      networkReveal *
+      pNetwork;
     const meteorAlpha = lerp(1, 0.45, cosmic);
 
     const px = reduceMotion ? 0 : pointer.x;
     const py = reduceMotion ? 0 : pointer.y;
-    const dx = reduceMotion ? 0 : drift.x;
-    const dy = reduceMotion ? 0 : drift.y;
+    /* Frozen drift under reduced motion keeps the sky phase unchanged. */
+    const dx = drift.x;
+    const dy = drift.y;
 
     /* ---- Milestones 1–3: night sky, stars, geometry and crystal bloom ---- */
-    backdrop.draw(ctx, t, dx, dy, backdropAlpha);
-    nebula.draw(ctx, t, dx, dy, nebulaAlpha);
+    backdrop.draw(ctx, ambient, dx, dy, backdropAlpha);
+    nebula.draw(ctx, ambient, dx, dy, nebulaAlpha);
 
     /* ---- Milestone 4: aurora sky wash and flowing ribbons ---- */
     aurora.drawSky(ctx, skyIn);
     aurora.draw(ctx, t, auroraIn, dx, dy);
 
-    particles.draw(ctx, t, dx, dy, cursor, particleAlpha);
-    if (!reduceMotion) awakening.drawBack(ctx, time, px, py, cursor, false);
-    if (!formationActive) {
-      shards.drawBack(ctx, time, px, py, cursor, reduceMotion);
+    particles.draw(ctx, ambient, dx, dy, cursor, particleAlpha);
+    if (!reduceMotion && story < AWAKENING.landscapeStart) {
+      awakening.drawBack(ctx, story, px, py, cursor, false);
     }
-    network.draw(ctx, t, px, py, cursor, reduceMotion, networkAlpha);
-    if (!reduceMotion) meteors.draw(ctx, width, height, t, meteorAlpha);
+    if (!formationActive) {
+      shards.drawBack(ctx, story, px, py, cursor, reduceMotion);
+    }
+    network.draw(ctx, ambient, px, py, cursor, reduceMotion, networkAlpha);
+    if (!reduceMotion) {
+      meteors.draw(ctx, width, height, story, meteorAlpha, cycleIndex);
+    }
 
     /* ---- Distant ranges, ambient light, lake/shore and back blossoms ---- */
-    mountains.draw(ctx, t, Math.max(progress, lakeState.mountainsIn), px, py);
+    mountains.draw(
+      ctx,
+      t,
+      Math.max(progress, lakeState.mountainsIn),
+      px,
+      py,
+      pMountains,
+    );
     atmosphere.drawAmbient(ctx, t, ambientIn);
 
     if (lakeActive) {
       /* Milestone 8: the cracked ground transforms into the reflective lake. */
       if (formationActive && lakeState.lake < 0.999) {
-        formation.drawGround(ctx, time, px, py, reduceMotion);
+        formation.drawGround(ctx, story, px, py, reduceMotion);
       }
-      lake.drawBack(ctx, time, px, py, cursor, reduceMotion);
-      atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+      if (pLake > 0.002) {
+        lake.drawBack(ctx, story, px, py, cursor, reduceMotion, pLake);
+      }
+      if (mistIn > 0.002) {
+        atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+      }
+      if (pField > 0.002) {
+        field.drawBack(
+          ctx,
+          story,
+          px,
+          py,
+          cursor,
+          fieldBackIn,
+          meadowIn,
+          reduceMotion,
+          true,
+          pField,
+        );
+      }
+    } else {
       field.drawBack(
         ctx,
-        time,
+        story,
         px,
         py,
         cursor,
         fieldBackIn,
         meadowIn,
         reduceMotion,
-        true,
+        false,
+        pField,
       );
-    } else {
-      field.drawBack(ctx, time, px, py, cursor, fieldBackIn, meadowIn, reduceMotion);
-      atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+      if (mistIn > 0.002) {
+        atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+      }
 
       /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
       if (formationActive) {
-        formation.drawGround(ctx, time, px, py, reduceMotion);
-        formation.drawBack(ctx, time, px, py, cursor, reduceMotion);
+        formation.drawGround(ctx, story, px, py, reduceMotion);
+        formation.drawBack(ctx, story, px, py, cursor, reduceMotion);
       }
     }
 
@@ -322,22 +403,43 @@ export function createCosmicScene(canvas) {
     if (flowerOpacity > 0.002) {
       flower.draw(ctx, flowerTime, px, py, flowerReveal, flowerOpacity);
     }
-    if (!reduceMotion) awakening.drawFront(ctx, time, px, py, cursor, false);
+    if (!reduceMotion && story < AWAKENING.landscapeStart) {
+      awakening.drawFront(ctx, story, px, py, cursor, false);
+    }
 
     /* ---- Milestone 8: ripples, release sparks and lake fireflies ---- */
-    if (lakeActive) {
-      lake.drawFront(ctx, time, px, py, cursor, reduceMotion);
+    if (lakeActive && pLake > 0.002) {
+      lake.drawFront(ctx, story, px, py, cursor, reduceMotion, pLake);
     }
 
     /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
-    field.drawFront(ctx, time, px, py, cursor, fieldFrontIn, reduceMotion);
+    field.drawFront(
+      ctx,
+      story,
+      px,
+      py,
+      cursor,
+      fieldFrontIn,
+      reduceMotion,
+      pField,
+    );
     atmosphere.drawFront(ctx, t, airIn, cursor, px, py, reduceMotion);
 
     /* ---- Milestones 6–8: crystals, bloom energy and ambient motes ---- */
     if (formationActive) {
-      formation.drawFront(ctx, time, px, py, cursor, reduceMotion);
+      if (pFormation > 0.002) {
+        formation.drawFront(
+          ctx,
+          story,
+          px,
+          py,
+          cursor,
+          reduceMotion,
+          pFormation,
+        );
+      }
     } else {
-      shards.drawFront(ctx, time, px, py, cursor, reduceMotion);
+      shards.drawFront(ctx, story, px, py, cursor, reduceMotion);
     }
   }
 

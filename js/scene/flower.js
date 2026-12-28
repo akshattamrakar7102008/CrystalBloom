@@ -1,5 +1,5 @@
-import { COLORS, rgba } from './palette.js?v=8';
-import { clamp, createRng } from '../core/random.js?v=8';
+import { COLORS, rgba } from './palette.js?v=9';
+import { clamp, createRng } from '../core/random.js?v=9';
 
 const TAU = Math.PI * 2;
 
@@ -599,6 +599,9 @@ export function createFlower() {
   let rings = [];
   let petals = [];
   let motes = [];
+  /* Resize-invariant gradients, rebuilt lazily after each resize. */
+  let haloGradient = null;
+  let poolGradient = null;
 
   function buildRings() {
     rings = [];
@@ -683,6 +686,8 @@ export function createFlower() {
 
     buildRings();
     buildMotes();
+    haloGradient = null;
+    poolGradient = null;
   }
 
   function renderFlower(time, pointerX, pointerY, reveal = 1) {
@@ -841,32 +846,47 @@ export function createFlower() {
     ctx.globalCompositeOperation = 'screen';
     ctx.globalAlpha = alpha;
 
-    /* Cool halo behind the bloom. */
+    /* Cool halo behind the bloom. The gradient lives in local coordinates so
+       it is cached across frames and moved by translation alone. */
     const haloR = radius * 1.72;
-    const halo = ctx.createRadialGradient(cx + dx, cy + dy, radius * 0.12, cx + dx, cy + dy, haloR);
-    halo.addColorStop(0, rgba([168, 208, 255], 0.12));
-    halo.addColorStop(0.42, rgba([96, 142, 255], 0.07));
-    halo.addColorStop(0.75, rgba([120, 96, 230], 0.025));
-    halo.addColorStop(1, rgba([80, 80, 220], 0));
-    ctx.fillStyle = halo;
+    if (!haloGradient) {
+      haloGradient = ctx.createRadialGradient(
+        0,
+        0,
+        radius * 0.12,
+        0,
+        0,
+        haloR,
+      );
+      haloGradient.addColorStop(0, rgba([168, 208, 255], 0.12));
+      haloGradient.addColorStop(0.42, rgba([96, 142, 255], 0.07));
+      haloGradient.addColorStop(0.75, rgba([120, 96, 230], 0.025));
+      haloGradient.addColorStop(1, rgba([80, 80, 220], 0));
+    }
+    ctx.save();
+    ctx.translate(cx + dx, cy + dy);
+    ctx.fillStyle = haloGradient;
     ctx.beginPath();
-    ctx.arc(cx + dx, cy + dy, haloR, 0, TAU);
+    ctx.arc(0, 0, haloR, 0, TAU);
     ctx.fill();
+    ctx.restore();
 
     /* Soft pool of light where the flower meets its reflection. */
     const poolW = radius * (1.5 + 0.04 * Math.sin(time * 0.8));
     const poolH = radius * 0.2;
+    if (!poolGradient) {
+      poolGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      poolGradient.addColorStop(0, rgba(ICE, 0.18));
+      poolGradient.addColorStop(0.35, rgba([130, 178, 255], 0.09));
+      poolGradient.addColorStop(0.72, rgba([100, 126, 240], 0.03));
+      poolGradient.addColorStop(1, rgba([100, 126, 240], 0));
+    }
     ctx.save();
     ctx.translate(cx + dx, horizon + dy * 0.5);
-    ctx.scale(1, poolH / poolW);
-    const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, poolW);
-    pool.addColorStop(0, rgba(ICE, 0.18));
-    pool.addColorStop(0.35, rgba([130, 178, 255], 0.09));
-    pool.addColorStop(0.72, rgba([100, 126, 240], 0.03));
-    pool.addColorStop(1, rgba([100, 126, 240], 0));
-    ctx.fillStyle = pool;
+    ctx.scale(poolW / radius, poolH / radius);
+    ctx.fillStyle = poolGradient;
     ctx.beginPath();
-    ctx.arc(0, 0, poolW, 0, TAU);
+    ctx.arc(0, 0, radius, 0, TAU);
     ctx.fill();
     ctx.restore();
 

@@ -1,7 +1,7 @@
-import { clamp, createRng } from '../core/random.js?v=8';
-import { AWAKENING } from './awakening.js?v=8';
-import { COLORS, rgba } from './palette.js?v=8';
-import { dotSprite, glowSprite, starSprite } from './sprites.js?v=8';
+import { clamp, createRng } from '../core/random.js?v=9';
+import { AWAKENING } from './awakening.js?v=9';
+import { COLORS, rgba } from './palette.js?v=9';
+import { dotSprite, glowSprite, starSprite } from './sprites.js?v=9';
 
 const TAU = Math.PI * 2;
 

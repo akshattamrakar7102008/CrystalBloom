@@ -1,6 +1,7 @@
-import { createLoop } from './core/loop.js?v=8';
-import { clamp } from './core/random.js?v=8';
-import { createCosmicScene } from './scene/cosmic-scene.js?v=8';
+import { createLoop } from './core/loop.js?v=9';
+import { clamp } from './core/random.js?v=9';
+import { createCosmicScene } from './scene/cosmic-scene.js?v=9';
+import { createLoopTimeline } from './scene/loop-timeline.js?v=9';
 
 function bootstrap() {
   const canvas = document.querySelector('#cosmos-canvas');
@@ -12,17 +13,30 @@ function bootstrap() {
 
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reduceMotion = motionPreference.matches;
-  let elapsed = 0;
+  const timeline = createLoopTimeline();
   let resizeQueued = false;
   let touchActive = false;
 
-  const loop = createLoop((time, dt) => {
-    elapsed = time;
-    scene.render(time, dt, reduceMotion);
+  const loop = createLoop((_time, dt) => {
+    const clock = timeline.advance(dt);
+    scene.render(
+      clock.storyTime,
+      dt,
+      reduceMotion,
+      clock.ambientTime,
+      clock.cycleIndex,
+    );
   });
 
   function drawStill() {
-    scene.render(elapsed, 0, reduceMotion);
+    const clock = timeline.snapshot();
+    scene.render(
+      clock.storyTime,
+      0,
+      reduceMotion,
+      clock.ambientTime,
+      clock.cycleIndex,
+    );
   }
 
   function handleResize() {
@@ -180,20 +194,30 @@ function bootstrap() {
   window.addEventListener('resize', handleResize, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) loop.stop();
-    else if (!reduceMotion) loop.start();
+    if (document.hidden) {
+      loop.stop();
+    } else if (reduceMotion) {
+      drawStill();
+    } else {
+      loop.start();
+    }
   });
 
   const handleMotionPreference = (event) => {
-    reduceMotion = event.matches;
+    const nextReduced = event.matches;
+    if (nextReduced === reduceMotion) return;
+    reduceMotion = nextReduced;
 
     if (reduceMotion) {
       loop.stop();
       touchActive = false;
       scene.setPointer(0, 0, false);
+      /* Both clocks freeze where they are; ambient phase is preserved. */
       drawStill();
-    } else if (!document.hidden) {
-      loop.start();
+    } else {
+      /* Story resumes inside the final hold; ambient keeps its frozen phase. */
+      timeline.resumeFromStill();
+      if (!document.hidden) loop.start();
     }
   };
 
