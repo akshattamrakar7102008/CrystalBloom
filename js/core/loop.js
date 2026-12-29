@@ -33,5 +33,9 @@ export function createLoop(onFrame) {
       running = false;
       cancelAnimationFrame(rafId);
     },
+
+    isRunning() {
+      return running;
+    },
   };
 }

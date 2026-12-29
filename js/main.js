@@ -1,7 +1,13 @@
-import { createLoop } from './core/loop.js?v=9';
+import { createLoop } from './core/loop.js?v=10';
 import { clamp } from './core/random.js?v=9';
-import { createCosmicScene } from './scene/cosmic-scene.js?v=9';
-import { createLoopTimeline } from './scene/loop-timeline.js?v=9';
+import { createCosmicScene } from './scene/cosmic-scene.js?v=15';
+import { createLoopTimeline } from './scene/loop-timeline.js?v=13';
+import { createCinematicInterface } from './ui/controls.js?v=21';
+import { createMusicEngine } from './audio/music-engine.js?v=19';
+
+/* Clock, quality and local-music controls for the M10 interface stages. */
+export let controls = null;
+export let music = null;
 
 function bootstrap() {
   const canvas = document.querySelector('#cosmos-canvas');
@@ -16,9 +22,29 @@ function bootstrap() {
   const timeline = createLoopTimeline();
   let resizeQueued = false;
   let touchActive = false;
+  let interfaceApi = null;
+
+  /* Stage 7: the scene reads the engine's live analysis state and the
+     interface's persisted reactive settings; both are refreshed in place, so
+     the render loop stays allocation-free. */
+  function syncAudioAnalysisQuality() {
+    if (music && typeof music.setAnalysisQuality === 'function') {
+      music.setAnalysisQuality(scene.getQualityTier());
+    }
+  }
+
+  function syncAudioReactive() {
+    if (!music) return;
+    const settings =
+      interfaceApi && typeof interfaceApi.getAudioReactiveSettings === 'function'
+        ? interfaceApi.getAudioReactiveSettings()
+        : null;
+    scene.setAudioReactive(music.getAnalysis(), settings);
+  }
 
   const loop = createLoop((_time, dt) => {
     const clock = timeline.advance(dt);
+    syncAudioReactive();
     scene.render(
       clock.storyTime,
       dt,
@@ -30,6 +56,7 @@ function bootstrap() {
 
   function drawStill() {
     const clock = timeline.snapshot();
+    syncAudioReactive();
     scene.render(
       clock.storyTime,
       0,
@@ -39,13 +66,61 @@ function bootstrap() {
     );
   }
 
+  function syncPlayback() {
+    const clock = timeline.snapshot();
+    if (!document.hidden && !reduceMotion && !clock.paused) {
+      loop.start();
+    } else {
+      loop.stop();
+    }
+  }
+
+  controls = {
+    pause() {
+      const clock = timeline.pause();
+      loop.stop();
+      drawStill();
+      return clock;
+    },
+
+    resume() {
+      const clock = timeline.resume();
+      syncPlayback();
+      return clock;
+    },
+
+    seek(time) {
+      const clock = timeline.seek(time);
+      if (!loop.isRunning()) drawStill();
+      return clock;
+    },
+
+    setSpeed(speed) {
+      return timeline.setSpeed(speed);
+    },
+
+    setQuality(mode) {
+      const changed = scene.setQuality(mode);
+      syncAudioAnalysisQuality();
+      if (changed && !loop.isRunning()) drawStill();
+      return scene.getQuality();
+    },
+
+    snapshot() {
+      return timeline.snapshot();
+    },
+  };
+
   function handleResize() {
     if (resizeQueued) return;
     resizeQueued = true;
 
     requestAnimationFrame(() => {
       resizeQueued = false;
-      if (scene.resize()) drawStill();
+      if (scene.resize()) {
+        syncAudioAnalysisQuality();
+        drawStill();
+      }
     });
   }
 
@@ -53,6 +128,10 @@ function bootstrap() {
     const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
     const ny = (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
     return [nx, ny];
+  }
+
+  function isInterfaceTarget(target) {
+    return target instanceof Element && Boolean(target.closest('[data-crystal-ui]'));
   }
 
   function releasePointer() {
@@ -88,7 +167,8 @@ function bootstrap() {
   if (hasOrientation) {
     if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
       /* iOS 13+: the permission prompt has to come from a user gesture. */
-      const requestOnGesture = () => {
+      const requestOnGesture = (event) => {
+        if (isInterfaceTarget(event.target)) return;
         window.removeEventListener('pointerdown', requestOnGesture);
         window.removeEventListener('touchstart', requestOnGesture);
         if (reduceMotion) return;
@@ -112,6 +192,10 @@ function bootstrap() {
   window.addEventListener(
     'pointermove',
     (event) => {
+      if (isInterfaceTarget(event.target)) {
+        releasePointer();
+        return;
+      }
       if (reduceMotion) return;
       if (event.pointerType === 'touch') touchActive = true;
       const [nx, ny] = pointerToScene(event);
@@ -123,6 +207,10 @@ function bootstrap() {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      if (isInterfaceTarget(event.target)) {
+        releasePointer();
+        return;
+      }
       if (reduceMotion) return;
       if (event.pointerType === 'touch') touchActive = true;
       const [nx, ny] = pointerToScene(event);
@@ -149,6 +237,7 @@ function bootstrap() {
   window.addEventListener(
     'touchstart',
     (event) => {
+      if (isInterfaceTarget(event.target)) return;
       if (reduceMotion) return;
       touchActive = true;
       touchFromEvent(event);
@@ -158,6 +247,7 @@ function bootstrap() {
   window.addEventListener(
     'touchmove',
     (event) => {
+      if (isInterfaceTarget(event.target)) return;
       if (reduceMotion) return;
       touchActive = true;
       touchFromEvent(event);
@@ -185,6 +275,24 @@ function bootstrap() {
   drawStill();
   document.documentElement.classList.add('is-ready');
 
+  const cinemaRoot = document.querySelector('[data-cinema]');
+  if (cinemaRoot) {
+    const musicEngine = createMusicEngine();
+    music = musicEngine;
+    syncAudioAnalysisQuality();
+    interfaceApi = createCinematicInterface({
+      clock: controls,
+      root: cinemaRoot,
+      host: stage.closest('.experience') || document.documentElement,
+      music: musicEngine,
+      onAudioReactiveChange: () => {
+        syncAudioReactive();
+        if (!loop.isRunning()) drawStill();
+      },
+    });
+    syncAudioReactive();
+  }
+
   if (!reduceMotion) loop.start();
 
   if ('ResizeObserver' in window) {
@@ -196,7 +304,7 @@ function bootstrap() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       loop.stop();
-    } else if (reduceMotion) {
+    } else if (reduceMotion || timeline.snapshot().paused) {
       drawStill();
     } else {
       loop.start();
@@ -217,7 +325,7 @@ function bootstrap() {
     } else {
       /* Story resumes inside the final hold; ambient keeps its frozen phase. */
       timeline.resumeFromStill();
-      if (!document.hidden) loop.start();
+      if (!document.hidden && !timeline.snapshot().paused) loop.start();
     }
   };
 

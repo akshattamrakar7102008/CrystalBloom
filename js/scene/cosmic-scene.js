@@ -1,22 +1,29 @@
 import { clamp, lerp } from '../core/random.js?v=9';
 import { createAtmosphere } from './atmosphere.js?v=9';
-import { createAurora } from './aurora.js?v=9';
+import { createAurora } from './aurora.js?v=11';
 import { AWAKENING, createAwakening } from './awakening.js?v=9';
-import { createBackdrop } from './backdrop.js?v=9';
-import { createCrystalFormation } from './crystal-formation.js?v=9';
-import { SHARDS, createCrystalShards } from './crystal-shards.js?v=9';
-import { createFlowerField } from './flower-field.js?v=9';
-import { createFlower, flowerLayoutFor } from './flower.js?v=9';
-import { qualityFor } from './field.js?v=9';
-import { createMagicalLake } from './magical-lake.js?v=9';
-import { resolveReturn } from './loop-timeline.js?v=9';
+import { createBackdrop } from './backdrop.js?v=10';
+import { createCrystalFormation } from './crystal-formation.js?v=12';
+import { SHARDS, createCrystalShards } from './crystal-shards.js?v=11';
+import { createFlowerField } from './flower-field.js?v=12';
+import { createFlower, flowerLayoutFor } from './flower.js?v=14';
+import {
+  normalizeQualityMode,
+  qualityFor,
+  resolveQualityDpr,
+} from './field.js?v=10';
+import { createMagicalLake } from './magical-lake.js?v=13';
+import { resolveReturn } from './loop-timeline.js?v=13';
 import { createMeteorLayer } from './meteors.js?v=9';
-import { createMountains } from './mountains.js?v=9';
+import { createMountains } from './mountains.js?v=12';
 import { createNebula } from './nebula.js?v=9';
-import { createNetworkLayer } from './network.js?v=9';
-import { createParticleLayer } from './particles.js?v=9';
-
-const PIXEL_BUDGET = 9_000_000;
+import { createNetworkLayer } from './network.js?v=12';
+import { createParticleLayer } from './particles.js?v=12';
+import {
+  applyReactiveProfile,
+  createReactiveProfile,
+  reactiveQualityTier,
+} from '../audio/reactive-settings.js?v=3';
 
 /*
  * Milestone 5: the particle flower awakens first, then the cosmic scene
@@ -55,12 +62,6 @@ function smoothstep(edge0, edge1, value) {
   return t * t * (3 - 2 * t);
 }
 
-function resolveDpr(width, height) {
-  const deviceDpr = Math.min(window.devicePixelRatio || 1, 2);
-  const budgetDpr = Math.sqrt(PIXEL_BUDGET / Math.max(1, width * height));
-  return Math.max(1, Math.min(deviceDpr, budgetDpr));
-}
-
 export function createCosmicScene(canvas) {
   const stage = canvas.parentElement ?? canvas;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -95,6 +96,15 @@ export function createCosmicScene(canvas) {
   let height = 0;
   let dpr = 0;
   let quality = null;
+  let qualityMode = 'auto';
+  let appliedQualityMode = 'auto';
+
+  /* Stage 7: audio-reactive profile refreshed in place every frame. It stays
+     inactive (all zeros) whenever analysis is unavailable, disabled or
+     reduced motion is requested, preserving the approved static look. */
+  const reactiveProfile = createReactiveProfile();
+  let audioAnalysis = null;
+  let audioSettings = null;
 
   function measure() {
     const rect = stage.getBoundingClientRect();
@@ -104,15 +114,21 @@ export function createCosmicScene(canvas) {
     };
   }
 
-  /** Re-measures and rebuilds only when viewport size or pixel ratio changed. */
+  /** Re-measures and rebuilds only when viewport, pixel ratio or quality changed. */
   function resize() {
     const size = measure();
-    const nextDpr = resolveDpr(size.width, size.height);
+    const nextDpr = resolveQualityDpr(
+      size.width,
+      size.height,
+      window.devicePixelRatio || 1,
+      qualityMode,
+    );
 
     if (
       size.width === width &&
       size.height === height &&
-      Math.abs(nextDpr - dpr) < 0.001
+      Math.abs(nextDpr - dpr) < 0.001 &&
+      qualityMode === appliedQualityMode
     ) {
       return false;
     }
@@ -126,7 +142,8 @@ export function createCosmicScene(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
 
-    quality = qualityFor(width, height);
+    quality = qualityFor(width, height, qualityMode);
+    appliedQualityMode = qualityMode;
     const layout = flowerLayoutFor(width, height);
     backdrop.resize(width, height, dpr, quality);
     nebula.resize(width, height);
@@ -157,6 +174,42 @@ export function createCosmicScene(canvas) {
     tilt.targetX = clamp(x, -1, 1);
     tilt.targetY = clamp(y, -1, 1);
     tilt.active = true;
+  }
+
+  /** Switches the visual quality preset; `auto` restores the Milestone 9 path. */
+  function setQuality(mode) {
+    const nextMode = normalizeQualityMode(mode);
+    if (nextMode === qualityMode) return false;
+    qualityMode = nextMode;
+    return resize();
+  }
+
+  function getQuality() {
+    return qualityMode;
+  }
+
+  /* Recovers the preset density (0.5 / 0.75 / 1) from the frozen quality
+     budget without altering the approved qualityFor() shape. */
+  function qualityDensity() {
+    if (!quality) return 1;
+    const base = 128 * quality.areaFactor;
+    return base > 0 ? clamp(quality.stars / base, 0.25, 1) : 1;
+  }
+
+  /** Analysis cadence tier for the music engine: low / medium / high. */
+  function getQualityTier() {
+    return reactiveQualityTier({
+      density: qualityDensity(),
+      mode: qualityMode,
+      width,
+      height,
+    });
+  }
+
+  function setAudioReactive(analysis, settings) {
+    audioAnalysis = analysis || null;
+    audioSettings = settings || null;
+    return reactiveProfile;
   }
 
   function render(
@@ -319,20 +372,28 @@ export function createCosmicScene(canvas) {
     const dx = drift.x;
     const dy = drift.y;
 
+    const reactive = applyReactiveProfile(
+      reactiveProfile,
+      audioAnalysis,
+      audioSettings,
+      reduceMotion,
+      qualityDensity(),
+    );
+
     /* ---- Milestones 1–3: night sky, stars, geometry and crystal bloom ---- */
     backdrop.draw(ctx, ambient, dx, dy, backdropAlpha);
     nebula.draw(ctx, ambient, dx, dy, nebulaAlpha);
 
     /* ---- Milestone 4: aurora sky wash and flowing ribbons ---- */
-    aurora.drawSky(ctx, skyIn);
-    aurora.draw(ctx, t, auroraIn, dx, dy);
+    aurora.drawSky(ctx, skyIn, reactive);
+    aurora.draw(ctx, t, auroraIn, dx, dy, reactive);
 
-    particles.draw(ctx, ambient, dx, dy, cursor, particleAlpha);
+    particles.draw(ctx, ambient, dx, dy, cursor, particleAlpha, reactive);
     if (!reduceMotion && story < AWAKENING.landscapeStart) {
       awakening.drawBack(ctx, story, px, py, cursor, false);
     }
     if (!formationActive) {
-      shards.drawBack(ctx, story, px, py, cursor, reduceMotion);
+      shards.drawBack(ctx, story, px, py, cursor, reduceMotion, reactive);
     }
     network.draw(ctx, ambient, px, py, cursor, reduceMotion, networkAlpha);
     if (!reduceMotion) {
@@ -356,7 +417,7 @@ export function createCosmicScene(canvas) {
         formation.drawGround(ctx, story, px, py, reduceMotion);
       }
       if (pLake > 0.002) {
-        lake.drawBack(ctx, story, px, py, cursor, reduceMotion, pLake);
+        lake.drawBack(ctx, story, px, py, cursor, reduceMotion, pLake, reactive);
       }
       if (mistIn > 0.002) {
         atmosphere.drawMist(ctx, t, mistIn, dx, dy);
@@ -395,13 +456,13 @@ export function createCosmicScene(canvas) {
       /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
       if (formationActive) {
         formation.drawGround(ctx, story, px, py, reduceMotion);
-        formation.drawBack(ctx, story, px, py, cursor, reduceMotion);
+        formation.drawBack(ctx, story, px, py, cursor, reduceMotion, reactive);
       }
     }
 
     /* ---- The crystal bloom remains the luminous focal point ---- */
     if (flowerOpacity > 0.002) {
-      flower.draw(ctx, flowerTime, px, py, flowerReveal, flowerOpacity);
+      flower.draw(ctx, flowerTime, px, py, flowerReveal, flowerOpacity, reactive);
     }
     if (!reduceMotion && story < AWAKENING.landscapeStart) {
       awakening.drawFront(ctx, story, px, py, cursor, false);
@@ -409,7 +470,7 @@ export function createCosmicScene(canvas) {
 
     /* ---- Milestone 8: ripples, release sparks and lake fireflies ---- */
     if (lakeActive && pLake > 0.002) {
-      lake.drawFront(ctx, story, px, py, cursor, reduceMotion, pLake);
+      lake.drawFront(ctx, story, px, py, cursor, reduceMotion, pLake, reactive);
     }
 
     /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
@@ -436,12 +497,23 @@ export function createCosmicScene(canvas) {
           cursor,
           reduceMotion,
           pFormation,
+          reactive,
         );
       }
     } else {
-      shards.drawFront(ctx, story, px, py, cursor, reduceMotion);
+      shards.drawFront(ctx, story, px, py, cursor, reduceMotion, reactive);
     }
   }
 
-  return { resize, render, setPointer, setOrientation };
+  return {
+    resize,
+    render,
+    setPointer,
+    setOrientation,
+    setQuality,
+    getQuality,
+    getQualityTier,
+    setAudioReactive,
+    getReactiveProfile: () => reactiveProfile,
+  };
 }

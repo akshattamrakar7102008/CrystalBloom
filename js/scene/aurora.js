@@ -227,20 +227,36 @@ export function createAurora() {
   }
 
   /** Screen-space aurora glow that softly replaces the old cosmic backdrop tint. */
-  function drawSky(ctx, alpha) {
+  function drawSky(ctx, alpha, reactive = null) {
     if (!buffer || alpha <= 0.001) return;
+    const rOn = Boolean(reactive && reactive.active);
+    const lift = rOn
+      ? 1 + 0.23 * reactive.intensity + 0.14 * reactive.bass + 0.07 * reactive.mid
+      : 1;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.globalAlpha = clamp(alpha * lift, 0, 1);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(skyWash, 0, 0, width, height);
     ctx.restore();
   }
 
-  function paintRibbons(ctx, time) {
+  function paintRibbons(ctx, time, reactive = null) {
     const bw = bufferW;
     const bh = bufferH;
     const step = 1.14 / (STRIP_COUNT - 1);
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rMid = rOn ? reactive.mid : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    /* Energy gently accelerates the wave phase and lifts brightness; phases
+       stay continuous because the analysis values are already smoothed. */
+    const flow = time + rBass * 0.27 + rMid * 0.16 + rPulse * 0.135;
+    const swell = 1 + 0.15 * rBass + 0.08 * rPulse;
+    const lift = 1 + 0.34 * rIntensity + 0.2 * rMid + 0.14 * rBass;
+    const shimmer = 1 + 0.16 * rHigh;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -251,8 +267,11 @@ export function createAurora() {
     for (let r = 0; r < RIBBONS.length; r += 1) {
       const spec = RIBBONS[r];
       const sprite = raySprite(spec.tint);
-      const center = spec.cx + Math.sin(time * spec.driftSpeed + spec.phase * 0.7) * spec.driftAmp;
-      const breathe = 0.84 + 0.16 * Math.sin(time * spec.speed * 0.85 + spec.phase * 1.7);
+      const center =
+        spec.cx + Math.sin(flow * spec.driftSpeed + spec.phase * 0.7) * spec.driftAmp;
+      const breathe =
+        (0.84 + 0.16 * Math.sin(time * spec.speed * 0.85 + spec.phase * 1.7)) *
+        (1 + 0.185 * rBass + 0.09 * rPulse);
       const invSpan = 1 / spec.span;
       const stripW = step * bw * 2.5;
 
@@ -262,7 +281,7 @@ export function createAurora() {
         const envelope = Math.exp(-dx * dx * 1.45);
         if (envelope < 0.015) continue;
 
-        const phase = time * spec.speed + spec.phase;
+        const phase = flow * spec.speed + spec.phase;
         const wave =
           Math.sin(u * spec.freq * TAU * 0.5 + phase) * 0.62 +
           Math.sin(u * spec.freq * 1.17 * TAU + phase * 0.63 + 1.7) * 0.26 +
@@ -272,8 +291,9 @@ export function createAurora() {
           0.17 * Math.sin(u * spec.freq * 0.8 * TAU + phase * 0.37 + spec.seed) +
           0.11 * Math.sin(u * spec.freq * 1.6 * TAU - phase * 0.22 + 2.3 + spec.seed * 0.6);
 
-        const baseY = (spec.y + spec.slope * (u - 0.5) + spec.amp * wave) * bh;
-        const ribbonH = Math.max(8, spec.height * fold * bh);
+        const baseY =
+          (spec.y + spec.slope * (u - 0.5) + spec.amp * wave * swell) * bh;
+        const ribbonH = Math.max(8, spec.height * fold * bh * (1 + 0.07 * rMid + 0.058 * rBass));
         const top = baseY - ribbonH;
         const stripH = ribbonH * 1.14;
 
@@ -281,10 +301,13 @@ export function createAurora() {
           0.56 +
           0.23 * Math.sin(u * spec.rays * TAU + time * spec.raySpeed + spec.seed) +
           0.16 * Math.sin(u * spec.rays * 2.37 * TAU - time * spec.raySpeed * 0.71 + spec.seed * 2.1) +
-          0.05 * Math.sin(u * 31.3 + spec.seed * 4.7);
+          0.05 * Math.sin(u * 31.3 + spec.seed * 4.7) +
+          0.052 * rHigh * Math.sin(u * spec.rays * 3.3 * TAU + time * 1.9 + spec.seed * 1.9);
         const flicker =
-          0.7 + 0.3 * Math.sin(u * spec.rays * 0.34 * TAU + time * 0.19 + spec.seed * 1.3);
-        const alpha = envelope * clamp(rays, 0.12, 1) * flicker * spec.alpha * breathe;
+          0.7 +
+          0.3 * Math.sin(u * spec.rays * 0.34 * TAU + time * (0.19 + 0.05 * shimmer) + spec.seed * 1.3);
+        const alpha =
+          envelope * clamp(rays, 0.12, 1) * flicker * spec.alpha * breathe * lift;
 
         ctx.globalAlpha = clamp(alpha, 0, 1);
         ctx.drawImage(sprite, u * bw - stripW * 0.5, top, stripW, stripH);
@@ -292,14 +315,16 @@ export function createAurora() {
     }
   }
 
-  function draw(ctx, time, alpha, driftX = 0, driftY = 0) {
+  function draw(ctx, time, alpha, driftX = 0, driftY = 0, reactive = null) {
     if (!buffer || alpha <= 0.001) return;
 
-    paintRibbons(bufferCtx, time);
+    paintRibbons(bufferCtx, time, reactive);
+    const rOn = Boolean(reactive && reactive.active);
+    const lift = rOn ? 1 + 0.23 * reactive.intensity + 0.115 * reactive.mid : 1;
 
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.globalAlpha = clamp(alpha * lift, 0, 1);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
 

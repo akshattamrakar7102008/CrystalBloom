@@ -20,6 +20,10 @@ yarn-error.log*
 # Dependency directories
 node_modules/
 
+# Python bytecode cache (tools/)
+__pycache__/
+*.pyc
+
 # Build / output (if a build step is added later)
 dist/
 build/

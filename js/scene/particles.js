@@ -1,5 +1,5 @@
 import { clamp, createRng, wrap01 } from '../core/random.js?v=9';
-import { samplePoint } from './field.js?v=9';
+import { samplePoint } from './field.js?v=10';
 import { COLORS, rgba } from './palette.js?v=9';
 import {
   crystalSprite,
@@ -264,24 +264,32 @@ export function createParticleLayer() {
     offsetY = dy * toward + dx * swirl;
   }
 
-  function drawBokeh(ctx, time, pointerX, pointerY, opacity) {
+  function drawBokeh(ctx, time, pointerX, pointerY, opacity, reactive = null) {
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rMid = rOn ? reactive.mid : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = time + rBass * 0.25 + rPulse * 0.11;
+    const energy = 1 + 0.16 * rBass + 0.11 * rPulse;
+    const glow = 1 + 0.33 * rIntensity + 0.18 * rMid + 0.11 * rBass;
     for (const particle of bokeh) {
-      const a = time * particle.swaySpeed + particle.phase;
+      const a = flow * particle.swaySpeed + particle.phase;
       const b = a * 0.83 + particle.phase * 0.3;
       const x =
         particle.x * width +
-        (Math.sin(a) + Math.sin(a * 0.43 + 1.7) * 0.42) * particle.swayX +
+        (Math.sin(a) + Math.sin(a * 0.43 + 1.7) * 0.42) * particle.swayX * energy +
         pointerX * 34 * particle.depth;
       const y =
         particle.y * height +
-        (Math.cos(b) + Math.sin(b * 0.47 + 1.1) * 0.4) * particle.swayY +
+        (Math.cos(b) + Math.sin(b * 0.47 + 1.1) * 0.4) * particle.swayY * energy +
         pointerY * 23 * particle.depth;
       const pulse =
         0.8 +
         0.14 * Math.sin(time * particle.pulseSpeed + particle.phase * 0.7) +
         0.06 * Math.sin(time * particle.pulseSpeed * 0.53 + particle.phase * 1.9);
 
-      ctx.globalAlpha = particle.alpha * pulse * opacity;
+      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * opacity * glow);
       ctx.drawImage(
         particle.sprite,
         x - particle.size / 2,
@@ -292,22 +300,33 @@ export function createParticleLayer() {
     }
   }
 
-  function drawDust(ctx, time, pointerX, pointerY, cursor, opacity) {
+  function drawDust(ctx, time, pointerX, pointerY, cursor, opacity, reactive = null) {
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = time + rBass * 0.34 + rPulse * 0.16;
+    const energy = 1 + 0.2 * rBass + 0.135 * rPulse;
+    const glow = 1 + 0.33 * rIntensity + 0.22 * rHigh + 0.135 * rBass;
+    const sparkle = 1 + 0.44 * rHigh + 0.33 * rSparkle;
     for (const particle of dust) {
       const nx = wrap01(
-        particle.x + time * particle.vx + (pointerX * 17 * particle.depth) / width,
+        particle.x + flow * particle.vx + (pointerX * 17 * particle.depth) / width,
       );
       const ny = wrap01(
-        particle.y + time * particle.vy + (pointerY * 12 * particle.depth) / height,
+        particle.y + flow * particle.vy + (pointerY * 12 * particle.depth) / height,
       );
       let x =
         nx * width +
-        Math.sin(time * particle.swaySpeed + particle.phase) * particle.sway;
+        Math.sin(flow * particle.swaySpeed + particle.phase) * particle.sway * energy;
       let y =
         ny * height +
-        Math.cos(time * particle.swaySpeed * 0.82 + particle.phase * 1.4) *
+        Math.cos(flow * particle.swaySpeed * 0.82 + particle.phase * 1.4) *
           particle.sway *
-          0.7;
+          0.7 *
+          energy;
 
       cursorOffset(x, y, cursor);
       x += offsetX;
@@ -322,43 +341,60 @@ export function createParticleLayer() {
       );
       if (edgeFade <= 0) continue;
 
-      const wave = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
+      const wave = 0.5 + 0.5 * Math.sin(flow * particle.speed + particle.phase);
       const second =
-        0.5 + 0.5 * Math.sin(time * particle.speed * 0.47 + particle.harmonicPhase + 1.2);
+        0.5 + 0.5 * Math.sin(flow * particle.speed * 0.47 + particle.harmonicPhase + 1.2);
       const blend = wave * (1 - particle.harmonic) + second * particle.harmonic;
-      const twinkle =
+      const baseTwinkle =
         particle.twinkleFloor +
         (1 - particle.twinkleFloor) * Math.pow(blend, particle.twinkleSharp);
-      const alpha = Math.min(1, particle.alpha * twinkle * edgeFade * opacity);
+      const twinkle = Math.min(1, baseTwinkle * sparkle);
+      const size = particle.size * (1 + 0.14 * rHigh + 0.08 * rPulse);
+      const alpha = Math.min(1, particle.alpha * twinkle * edgeFade * opacity * glow);
 
       ctx.globalAlpha = alpha;
       ctx.drawImage(
         particle.sprite,
-        x - particle.size / 2,
-        y - particle.size / 2,
-        particle.size,
-        particle.size,
+        x - size / 2,
+        y - size / 2,
+        size,
+        size,
       );
     }
   }
 
-  function drawLinks(ctx, time, pointerX, pointerY, cursor, opacity) {
+  function drawLinks(ctx, time, pointerX, pointerY, cursor, opacity, reactive = null) {
     const count = links.length;
     if (!count) return;
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = time + rBass * 0.3 + rPulse * 0.14;
+    const energy = 1 + 0.18 * rBass + 0.11 * rPulse;
+    const glow = 1 + 0.31 * rIntensity + 0.18 * rBass + 0.135 * rHigh;
+    const sparkle = 1 + 0.39 * rHigh + 0.33 * rSparkle;
 
     /* Positions for this frame, including gentle cursor gravity. */
     for (let i = 0; i < count; i += 1) {
       const node = links[i];
       const nx = wrap01(
-        node.x + time * node.vx + (pointerX * 14 * node.depth) / width,
+        node.x + flow * node.vx + (pointerX * 14 * node.depth) / width,
       );
       const ny = wrap01(
-        node.y + time * node.vy + (pointerY * 10 * node.depth) / height,
+        node.y + flow * node.vy + (pointerY * 10 * node.depth) / height,
       );
-      let x = nx * width + Math.sin(time * node.swaySpeed + node.phase) * node.sway;
+      let x =
+        nx * width +
+        Math.sin(flow * node.swaySpeed + node.phase) * node.sway * energy;
       let y =
         ny * height +
-        Math.cos(time * node.swaySpeed * 0.8 + node.phase * 1.3) * node.sway * 0.7;
+        Math.cos(flow * node.swaySpeed * 0.8 + node.phase * 1.3) *
+          node.sway *
+          0.7 *
+          energy;
 
       cursorOffset(x, y, cursor);
       x += offsetX;
@@ -428,8 +464,10 @@ export function createParticleLayer() {
         linkDegree[j] += 1;
 
         const closeness = 1 - Math.sqrt(d2) / linkDist;
-        const shimmer = 0.72 + 0.28 * Math.sin(time * 0.9 + a.phase + b.phase);
-        let alpha = Math.pow(closeness, 1.3) * fade * shimmer * 0.64;
+        const shimmer =
+          0.72 +
+          0.28 * Math.sin(time * (0.9 + 0.12 * rSparkle) + a.phase + b.phase);
+        let alpha = Math.pow(closeness, 1.3) * fade * shimmer * 0.64 * glow;
 
         if (hasCursor) {
           const mx = (a.px + b.px) * 0.5 - cursor.x;
@@ -448,10 +486,10 @@ export function createParticleLayer() {
         ctx.moveTo(a.px, a.py);
         ctx.lineTo(b.px, b.py);
         ctx.strokeStyle = rgba(color, Math.min(0.6, alpha * 0.3) * opacity);
-        ctx.lineWidth = linkWidth * 3;
+        ctx.lineWidth = linkWidth * 3 * (1 + 0.21 * rIntensity + 0.14 * rPulse);
         ctx.stroke();
-        ctx.strokeStyle = rgba(color, Math.min(0.72, alpha) * opacity);
-        ctx.lineWidth = linkWidth;
+        ctx.strokeStyle = rgba(color, Math.min(0.78, alpha) * opacity);
+        ctx.lineWidth = linkWidth * (1 + 0.095 * rHigh);
         ctx.stroke();
       }
     }
@@ -461,40 +499,59 @@ export function createParticleLayer() {
       const node = links[i];
       if (node.pa <= 0.01) continue;
 
-      const wave = 0.5 + 0.5 * Math.sin(time * node.speed + node.phase);
+      const wave = 0.5 + 0.5 * Math.sin(flow * node.speed + node.phase);
       const second =
-        0.5 + 0.5 * Math.sin(time * node.speed * 0.43 + node.harmonicPhase + 0.9);
-      const twinkle =
-        0.34 + 0.66 * Math.pow(wave * 0.68 + second * 0.32, 1.5);
+        0.5 + 0.5 * Math.sin(flow * node.speed * 0.43 + node.harmonicPhase + 0.9);
+      const twinkle = Math.min(
+        1,
+        (0.34 + 0.66 * Math.pow(wave * 0.68 + second * 0.32, 1.5)) * sparkle,
+      );
+      const size = node.size * (1 + 0.115 * rHigh + 0.07 * rPulse);
 
-      ctx.globalAlpha = Math.min(1, node.alpha * node.pa * twinkle * opacity);
+      ctx.globalAlpha = Math.min(
+        1,
+        node.alpha * node.pa * twinkle * opacity * (1 + 0.28 * rIntensity + 0.14 * rHigh),
+      );
       ctx.drawImage(
         node.sprite,
-        node.px - node.size / 2,
-        node.py - node.size / 2,
-        node.size,
-        node.size,
+        node.px - size / 2,
+        node.py - size / 2,
+        size,
+        size,
       );
     }
   }
 
-  function drawStars(ctx, time, pointerX, pointerY, opacity) {
+  function drawStars(ctx, time, pointerX, pointerY, opacity, reactive = null) {
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = time + rBass * 0.23 + rPulse * 0.11;
+    const energy = 1 + 0.16 * rBass + 0.11 * rPulse;
+    const glow = 1 + 0.33 * rIntensity + 0.24 * rHigh + 0.135 * rBass;
+    const sparkle = 1 + 0.44 * rHigh + 0.38 * rSparkle;
     for (const particle of stars) {
       const x =
         particle.x * width +
-        Math.sin(time * particle.swaySpeed + particle.phase * 0.6) * particle.sway +
+        Math.sin(flow * particle.swaySpeed + particle.phase * 0.6) *
+          particle.sway *
+          energy +
         pointerX * 25 * particle.depth;
       const y =
         particle.y * height +
-        Math.cos(time * particle.swaySpeed * 0.84 + particle.phase) *
+        Math.cos(flow * particle.swaySpeed * 0.84 + particle.phase) *
           particle.sway *
-          0.7 +
+          0.7 *
+          energy +
         pointerY * 18 * particle.depth;
 
       /* Layered harmonics + slower floor give each star its own rhythm. */
-      const w1 = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
+      const w1 = 0.5 + 0.5 * Math.sin(flow * particle.speed + particle.phase);
       const w2 =
-        0.5 + 0.5 * Math.sin(time * particle.speed * 0.43 + particle.harmonicPhase + 1.3);
+        0.5 + 0.5 * Math.sin(flow * particle.speed * 0.43 + particle.harmonicPhase + 1.3);
       const wave = w1 * (1 - particle.harmonic) + w2 * particle.harmonic;
       let twinkle =
         particle.twinkleFloor +
@@ -502,14 +559,21 @@ export function createParticleLayer() {
       if (particle.surge > 0) {
         twinkle += Math.pow(w1, 7) * particle.surge * (0.4 + 0.6 * wave);
       }
-      twinkle = Math.min(1, twinkle);
+      twinkle = Math.min(1, twinkle * sparkle);
+      const starSize = particle.size * (1 + 0.16 * rHigh + 0.07 * rPulse);
 
       if (particle.flareSize > 0) {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(particle.flareRot + Math.sin(time * 0.06 + particle.phase * 0.3) * 0.045);
-        ctx.globalAlpha = Math.min(1, particle.flareAlpha * (0.3 + 0.7 * twinkle) * opacity);
-        const flareSize = particle.flareSize * (0.9 + 0.1 * twinkle);
+        ctx.globalAlpha = Math.min(
+          1,
+          particle.flareAlpha * (0.3 + 0.7 * twinkle) * opacity * (glow + 0.29 * rSparkle),
+        );
+        const flareSize =
+          particle.flareSize *
+          (0.9 + 0.1 * twinkle) *
+          (1 + 0.14 * rSparkle + 0.09 * rPulse);
         ctx.drawImage(
           particle.flare,
           -flareSize / 2,
@@ -520,60 +584,85 @@ export function createParticleLayer() {
         ctx.restore();
       }
 
-      ctx.globalAlpha = Math.min(1, particle.alpha * twinkle * opacity);
+      ctx.globalAlpha = Math.min(1, particle.alpha * twinkle * opacity * glow);
       ctx.drawImage(
         particle.sprite,
-        x - particle.size / 2,
-        y - particle.size / 2,
-        particle.size,
-        particle.size,
+        x - starSize / 2,
+        y - starSize / 2,
+        starSize,
+        starSize,
       );
     }
   }
 
-  function drawCrystals(ctx, time, pointerX, pointerY, opacity) {
+  function drawCrystals(ctx, time, pointerX, pointerY, opacity, reactive = null) {
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = time + rBass * 0.3 + rPulse * 0.14;
+    const energy = 1 + 0.18 * rBass + 0.11 * rPulse;
+    const glow = 1 + 0.31 * rIntensity + 0.22 * rHigh + 0.135 * rBass;
+    const sparkle = 1 + 0.36 * rHigh + 0.31 * rSparkle;
     for (const particle of crystals) {
       const nx = wrap01(
-        particle.x + time * particle.vx + (pointerX * 30 * particle.depth) / width,
+        particle.x + flow * particle.vx + (pointerX * 30 * particle.depth) / width,
       );
       const ny = wrap01(
-        particle.y + time * particle.vy + (pointerY * 22 * particle.depth) / height,
+        particle.y + flow * particle.vy + (pointerY * 22 * particle.depth) / height,
       );
       const edgeFade = Math.min(1, nx * 26, (1 - nx) * 26, ny * 26, (1 - ny) * 26);
       if (edgeFade <= 0) continue;
 
-      const x = nx * width + Math.sin(time * 0.11 + particle.phase) * particle.sway;
+      const x =
+        nx * width +
+        Math.sin(flow * 0.11 + particle.phase) * particle.sway * energy;
       const y =
         ny * height +
-        Math.cos(time * 0.09 + particle.phase * 1.2) * particle.sway * 0.75;
+        Math.cos(flow * 0.09 + particle.phase * 1.2) * particle.sway * 0.75 * energy;
       const rotation =
         particle.rotation +
-        Math.sin(time * particle.wobbleSpeed + particle.phase * 0.23) * particle.wobble;
-      const wave = 0.5 + 0.5 * Math.sin(time * particle.speed + particle.phase);
+        Math.sin(flow * particle.wobbleSpeed + particle.phase * 0.23) *
+          particle.wobble *
+          (1 + 0.175 * rBass);
+      const wave = 0.5 + 0.5 * Math.sin(flow * particle.speed + particle.phase);
       const second =
-        0.5 + 0.5 * Math.sin(time * particle.speed * 0.47 + particle.harmonicPhase + 1.1);
-      const pulse = 0.5 + 0.5 * Math.pow(wave * 0.72 + second * 0.28, 1.5);
-      const size = particle.size;
+        0.5 + 0.5 * Math.sin(flow * particle.speed * 0.47 + particle.harmonicPhase + 1.1);
+      const pulse = Math.min(
+        1,
+        (0.5 + 0.5 * Math.pow(wave * 0.72 + second * 0.28, 1.5)) * sparkle,
+      );
+      const size = particle.size * (1 + 0.115 * rHigh + 0.07 * rPulse);
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rotation);
-      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * edgeFade * opacity);
+      ctx.globalAlpha = Math.min(1, particle.alpha * pulse * edgeFade * opacity * glow);
       ctx.drawImage(particle.sprite, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
   }
 
-  function draw(ctx, time, pointerX, pointerY, cursor = null, opacity = 1) {
+  function draw(
+    ctx,
+    time,
+    pointerX,
+    pointerY,
+    cursor = null,
+    opacity = 1,
+    reactive = null,
+  ) {
     if (!width || !height || opacity <= 0.002) return;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawBokeh(ctx, time, pointerX, pointerY, opacity);
-    drawDust(ctx, time, pointerX, pointerY, cursor, opacity);
-    drawLinks(ctx, time, pointerX, pointerY, cursor, opacity);
-    drawStars(ctx, time, pointerX, pointerY, opacity);
-    drawCrystals(ctx, time, pointerX, pointerY, opacity);
+    drawBokeh(ctx, time, pointerX, pointerY, opacity, reactive);
+    drawDust(ctx, time, pointerX, pointerY, cursor, opacity, reactive);
+    drawLinks(ctx, time, pointerX, pointerY, cursor, opacity, reactive);
+    drawStars(ctx, time, pointerX, pointerY, opacity, reactive);
+    drawCrystals(ctx, time, pointerX, pointerY, opacity, reactive);
     ctx.restore();
   }
 

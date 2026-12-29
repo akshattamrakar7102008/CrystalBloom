@@ -1,5 +1,5 @@
 import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=14';
 import { mixColor, rgba } from './palette.js?v=9';
 import { flareSprite, glowSprite } from './sprites.js?v=9';
 

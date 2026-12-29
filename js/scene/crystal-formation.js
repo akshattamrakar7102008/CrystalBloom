@@ -1,6 +1,6 @@
 import { clamp, createRng, lerp } from '../core/random.js?v=9';
-import { SHARDS } from './crystal-shards.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=9';
+import { SHARDS } from './crystal-shards.js?v=11';
+import { flowerLayoutFor } from './flower.js?v=14';
 import { COLORS, rgba } from './palette.js?v=9';
 import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=9';
 
@@ -1647,7 +1647,15 @@ export function createCrystalFormation(shards) {
   /*  Public layers                                                      */
   /* ------------------------------------------------------------------ */
 
-  function drawBack(ctx, time, px = 0, py = 0, cursor = null, reduceMotion = false) {
+  function drawBack(
+    ctx,
+    time,
+    px = 0,
+    py = 0,
+    cursor = null,
+    reduceMotion = false,
+    reactive = null,
+  ) {
     const s = resolve(time, reduceMotion);
     if (!s.active || s.t >= FORMATION.budEnd) return;
     const pose = crystalPose(s.t, px, py, cursor, s);
@@ -1661,6 +1669,7 @@ export function createCrystalFormation(shards) {
         scale: primary.scale,
         alpha: primary.alpha,
         coreBoost: primary.haloBoost,
+        reactive,
       });
     }
     if (companion.alpha > 0.002) {
@@ -1670,6 +1679,7 @@ export function createCrystalFormation(shards) {
         scale: companion.scale,
         alpha: companion.alpha,
         coreBoost: companion.haloBoost,
+        reactive,
       });
     }
   }
@@ -1682,6 +1692,7 @@ export function createCrystalFormation(shards) {
     cursor = null,
     reduceMotion = false,
     presence = 1,
+    reactive = null,
   ) {
     const s = resolve(time, reduceMotion);
     if (!s.active) return;
@@ -1703,6 +1714,7 @@ export function createCrystalFormation(shards) {
             alpha: primary.alpha,
             rotation: primary.rotation,
             coreBoost: primary.boost,
+            reactive,
           });
         }
         if (companion.alpha > 0.002) {
@@ -1713,6 +1725,7 @@ export function createCrystalFormation(shards) {
             alpha: companion.alpha,
             rotation: companion.rotation,
             coreBoost: companion.boost,
+            reactive,
           });
         }
       }

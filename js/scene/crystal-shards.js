@@ -868,6 +868,16 @@ export function createCrystalShards() {
     const hair = opts.hair;
     const boost = opts.boost;
     const alpha = opts.alpha;
+    /* Stage 7: optional reactive profile; zeros leave rendering unchanged. */
+    const reactive = opts.reactive || null;
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rMid = rOn ? reactive.mid : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const facetLift = 1 + 0.19 * rMid + 0.11 * rIntensity + 0.055 * rBass;
+    const glowLift = 1 + 0.36 * rMid + 0.27 * rBass + 0.23 * rIntensity;
 
     ctx.save();
     ctx.translate(0, opts.rise);
@@ -891,7 +901,7 @@ export function createCrystalShards() {
 
       ctx.globalAlpha =
         clamp(
-          coreAppear * (0.56 + 0.1 * pulse + 0.12 * flash + boost * 0.7),
+          coreAppear * (0.56 + 0.1 * pulse + 0.12 * flash + boost * 0.7) * glowLift,
           0,
           1,
         ) * alpha;
@@ -902,7 +912,7 @@ export function createCrystalShards() {
 
       ctx.globalAlpha =
         clamp(
-          coreAppear * (0.4 + 0.1 * pulse + 0.12 * flash + boost * 0.5),
+          coreAppear * (0.4 + 0.1 * pulse + 0.12 * flash + boost * 0.5) * glowLift,
           0,
           1,
         ) * alpha;
@@ -918,7 +928,7 @@ export function createCrystalShards() {
       const spec = shards[i];
       const local = clamp((reveal - spec.delay) / (1 - spec.delay), 0, 1);
       if (local <= 0.002) continue;
-      drawShard(ctx, spec, time, local, hair, alpha);
+      drawShard(ctx, spec, time, local, hair, alpha * facetLift);
     }
 
     /*
@@ -931,7 +941,8 @@ export function createCrystalShards() {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
-      ctx.globalAlpha = innerAppear * (0.13 + 0.09 * shimmer) * alpha;
+      const sliverLift = 1 + 0.56 * rMid + 0.25 * rHigh + 0.17 * rIntensity;
+      ctx.globalAlpha = Math.min(1, innerAppear * (0.13 + 0.09 * shimmer) * alpha * sliverLift);
       ctx.fillStyle = rgba(COLORS.white, 1);
       ctx.beginPath();
       ctx.moveTo(-0.02, -0.7);
@@ -941,7 +952,10 @@ export function createCrystalShards() {
       ctx.closePath();
       ctx.fill();
 
-      ctx.globalAlpha = innerAppear * (0.09 + 0.08 * (1 - shimmer)) * alpha;
+      ctx.globalAlpha = Math.min(
+        1,
+        innerAppear * (0.09 + 0.08 * (1 - shimmer)) * alpha * sliverLift,
+      );
       ctx.fillStyle = rgba(COLORS.cyan, 1);
       ctx.beginPath();
       ctx.moveTo(0.1, 0.3);
@@ -951,8 +965,14 @@ export function createCrystalShards() {
       ctx.closePath();
       ctx.fill();
 
-      ctx.globalAlpha =
-        innerAppear * (0.08 + 0.07 * shimmer) * (anchor.id === 'primary' ? 1 : 0.7) * alpha;
+      ctx.globalAlpha = Math.min(
+        1,
+        innerAppear *
+          (0.08 + 0.07 * shimmer) *
+          (anchor.id === 'primary' ? 1 : 0.7) *
+          alpha *
+          sliverLift,
+      );
       ctx.fillStyle = rgba(COLORS.lavender, 1);
       ctx.beginPath();
       ctx.moveTo(-0.36, -0.04);
@@ -1004,13 +1024,32 @@ export function createCrystalShards() {
     /* Frosted apex glint, pulsing gently as the crystal turns. */
     const glintAppear = smoothstep(0.72, 1, reveal);
     if (glintAppear > 0.004) {
-      const glint = Math.pow(0.5 + 0.5 * Math.sin(time * 1.15 + anchor.phase * 2.1), 2);
+      const baseGlint = Math.pow(
+        0.5 + 0.5 * Math.sin(time * 1.15 + anchor.phase * 2.1),
+        2,
+      );
+      /* High-band highlight: a second gentle harmonic deepens the existing
+         glint rather than firing random flashes. */
+      const glint = Math.min(
+        1,
+        baseGlint * (1 + 0.51 * rSparkle + 0.23 * rHigh) +
+          0.25 * rHigh * (0.5 + 0.5 * Math.sin(time * 2.05 + anchor.phase * 3.1)),
+      );
       const gx = anchor.id === 'primary' ? -0.19 : 0.16;
       const gy = anchor.id === 'primary' ? -0.56 : -0.34;
-      const gs = (anchor.id === 'primary' ? 0.42 : 0.34) * (0.82 + 0.3 * glint);
+      const gs =
+        (anchor.id === 'primary' ? 0.42 : 0.34) *
+        (0.82 + 0.3 * glint) *
+        (1 + 0.18 * rSparkle + 0.08 * rHigh);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = glintAppear * (0.3 + 0.5 * glint) * alpha;
+      ctx.globalAlpha = Math.min(
+        1,
+        glintAppear *
+          (0.3 + 0.5 * glint) *
+          alpha *
+          (1 + 0.34 * rSparkle + 0.21 * rIntensity),
+      );
       ctx.drawImage(starSprite('white'), gx - gs / 2, gy - gs / 2, gs, gs);
       ctx.restore();
     }
@@ -1035,13 +1074,31 @@ export function createCrystalShards() {
     );
   }
 
-  function drawCrystal(ctx, anchor, reveal, time, pointerX, pointerY, drift, hair, boost) {
+  function drawCrystal(
+    ctx,
+    anchor,
+    reveal,
+    time,
+    pointerX,
+    pointerY,
+    drift,
+    hair,
+    boost,
+    reactive = null,
+  ) {
     const r = anchor.radius;
     centerOf(anchor, time, pointerX, pointerY, drift, SCREEN_CENTER);
 
     const easeReveal = easeOutCubic(reveal);
-    const scale = crystalBreathOf(anchor, time, drift, reveal);
-    const tilt = crystalTiltOf(anchor, time, pointerX, drift);
+    const reactiveOn = Boolean(reactive && reactive.active);
+    const scale =
+      crystalBreathOf(anchor, time, drift, reveal) *
+      (reactiveOn
+        ? 1 + 0.016 * reactive.bass + 0.012 * reactive.pulse + 0.01 * reactive.intensity
+        : 1);
+    const tilt =
+      crystalTiltOf(anchor, time, pointerX, drift) +
+      (reactiveOn ? reactive.bass * 0.012 + reactive.pulse * 0.008 : 0);
 
     ctx.save();
     ctx.translate(SCREEN_CENTER.x, SCREEN_CENTER.y);
@@ -1054,6 +1111,7 @@ export function createCrystalShards() {
       rise: (1 - easeReveal) * r * 0.11,
       tilt,
       scale,
+      reactive,
     });
     ctx.restore();
   }
@@ -1175,15 +1233,28 @@ export function createCrystalShards() {
    * alpha 1 around the hand-off centers these methods reproduce the settled
    * floating composition, so Milestone 7 can move the crystals without a seam.
    */
-  function drawFormationHalo(ctx, anchor, time, x, y, scale, alpha, coreBoost) {
+  function drawFormationHalo(ctx, anchor, time, x, y, scale, alpha, coreBoost, reactive = null) {
     const r = anchor.radius * scale;
     if (r <= 0.5) return;
+    const rOn = Boolean(reactive && reactive.active);
+    const haloLift = rOn
+      ? 1 + 0.42 * reactive.intensity + 0.28 * reactive.mid + 0.16 * reactive.bass
+      : 1;
+    const haloSize = 1 + (rOn ? 0.05 * reactive.bass + 0.03 * reactive.pulse : 0);
     const pulse = 0.86 + 0.14 * Math.sin(time * 1.15 + anchor.phase);
-    const iceSize = r * 3.25;
-    ctx.globalAlpha = clamp(alpha * (0.13 + 0.07 * pulse + 0.1 * coreBoost), 0, 1);
+    const iceSize = r * 3.25 * haloSize;
+    ctx.globalAlpha = clamp(
+      alpha * (0.13 + 0.07 * pulse + 0.1 * coreBoost) * haloLift,
+      0,
+      1,
+    );
     ctx.drawImage(glowSprite('ice'), x - iceSize / 2, y - iceSize / 2, iceSize, iceSize);
-    const warmSize = r * 1.95;
-    ctx.globalAlpha = clamp(alpha * (0.085 * pulse + 0.085 * coreBoost), 0, 1);
+    const warmSize = r * 1.95 * haloSize;
+    ctx.globalAlpha = clamp(
+      alpha * (0.085 * pulse + 0.085 * coreBoost) * haloLift,
+      0,
+      1,
+    );
     ctx.drawImage(glowSprite('warm'), x - warmSize / 2, y - warmSize / 2, warmSize, warmSize);
   }
 
@@ -1279,7 +1350,7 @@ export function createCrystalShards() {
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    drawFormationHalo(ctx, anchor, time, x, y, scale, alpha, coreBoost);
+    drawFormationHalo(ctx, anchor, time, x, y, scale, alpha, coreBoost, options.reactive || null);
     if (options.orbiters !== false) {
       drawFormationOrbiters(ctx, index, false, time, x, y, scale, alpha);
       drawFormationAmbient(ctx, index, false, time, x, y, scale, alpha);
@@ -1312,6 +1383,7 @@ export function createCrystalShards() {
       rise: 0,
       tilt: rotation,
       scale,
+      reactive: options.reactive || null,
     });
     ctx.restore();
 
@@ -1371,7 +1443,15 @@ export function createCrystalShards() {
 
   /* --------------------------- Layers ------------------------------- */
 
-  function drawBack(ctx, time, pointerX = 0, pointerY = 0, _cursor = null, reduceMotion = false) {
+  function drawBack(
+    ctx,
+    time,
+    pointerX = 0,
+    pointerY = 0,
+    _cursor = null,
+    reduceMotion = false,
+    reactive = null,
+  ) {
     if (!anchors.length) return;
     const t = reduceMotion ? SHARDS.settleAt : Math.max(0, time);
     if (t < SHARDS.returnStart) return;
@@ -1379,6 +1459,10 @@ export function createCrystalShards() {
     const px = reduceMotion ? 0 : clamp(pointerX, -1, 1);
     const py = reduceMotion ? 0 : clamp(pointerY, -1, 1);
     const state = evaluate(t);
+    const rOn = Boolean(reactive && reactive.active);
+    const haloBase = rOn
+      ? 1 + 0.47 * reactive.intensity + 0.32 * reactive.mid + 0.18 * reactive.bass
+      : 1;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1397,8 +1481,12 @@ export function createCrystalShards() {
       const flash = Math.sin(Math.PI * clamp((reveal - 0.8) / 0.2, 0, 1));
       const r = anchor.radius;
 
-      const iceSize = r * 3.25;
-      ctx.globalAlpha = clamp(appear * (0.13 + 0.07 * pulse + 0.13 * flash), 0, 1);
+      const iceSize = r * 3.25 * (rOn ? 1 + 0.058 * reactive.bass + 0.035 * reactive.pulse : 1);
+      ctx.globalAlpha = clamp(
+        appear * (0.13 + 0.07 * pulse + 0.13 * flash) * haloBase,
+        0,
+        1,
+      );
       ctx.drawImage(
         glowSprite('ice'),
         SCREEN_CENTER.x - iceSize / 2,
@@ -1408,7 +1496,11 @@ export function createCrystalShards() {
       );
 
       const warmSize = r * 1.95;
-      ctx.globalAlpha = clamp(appear * (0.085 * pulse + 0.085 * flash), 0, 1);
+      ctx.globalAlpha = clamp(
+        appear * (0.085 * pulse + 0.085 * flash) * haloBase,
+        0,
+        1,
+      );
       ctx.drawImage(
         glowSprite('warm'),
         SCREEN_CENTER.x - warmSize / 2,
@@ -1424,7 +1516,15 @@ export function createCrystalShards() {
     ctx.restore();
   }
 
-  function drawFront(ctx, time, pointerX = 0, pointerY = 0, cursor = null, reduceMotion = false) {
+  function drawFront(
+    ctx,
+    time,
+    pointerX = 0,
+    pointerY = 0,
+    cursor = null,
+    reduceMotion = false,
+    reactive = null,
+  ) {
     if (!anchors.length) return;
     const t = reduceMotion ? SHARDS.settleAt : Math.max(0, time);
     if (t < SHARDS.returnStart) return;
@@ -1445,7 +1545,41 @@ export function createCrystalShards() {
 
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
-      drawCrystal(ctx, anchor, reveal, t, px, py, state.drift, hair, boost);
+      drawCrystal(ctx, anchor, reveal, t, px, py, state.drift, hair, boost, reactive);
+      ctx.restore();
+    }
+
+    const rOn = Boolean(reactive && reactive.active);
+    if (rOn && !reactive.lowDetail && reactive.sparkle > 0.02) {
+      /* A few extra high-band sparkles around the crystals; deterministic
+         twinkle only, never random flashing. */
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.imageSmoothingEnabled = true;
+      for (let i = 0; i < anchors.length; i += 1) {
+        const anchor = anchors[i];
+        const reveal = revealOf(anchor, state);
+        if (reveal < 0.75) continue;
+        centerOf(anchor, t, px, py, state.drift, SCREEN_CENTER);
+        for (let k = 0; k < 2; k += 1) {
+          const tw = 0.5 + 0.5 * Math.sin(t * (1.6 + k * 0.5) + anchor.phase + k * 2.4);
+          const lift = Math.min(1, reactive.sparkle * (0.3 + 0.7 * tw));
+          if (lift <= 0.03) continue;
+          const angle = anchor.phase + k * 2.6 + t * 0.07;
+          const orbit = anchor.radius * (0.52 + 0.1 * k);
+          const sx = SCREEN_CENTER.x + Math.cos(angle) * orbit;
+          const sy = SCREEN_CENTER.y + Math.sin(angle) * orbit * 0.86;
+          const size = anchor.radius * (0.068 + 0.04 * tw + 0.022 * k);
+          ctx.globalAlpha = Math.min(0.85, 0.57 * lift);
+          ctx.drawImage(
+            starSprite('white'),
+            sx - size * 0.5,
+            sy - size * 0.5,
+            size,
+            size,
+          );
+        }
+      }
       ctx.restore();
     }
 

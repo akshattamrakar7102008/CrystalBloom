@@ -1,6 +1,6 @@
 import { clamp, createRng, lerp } from '../core/random.js?v=9';
-import { FORMATION } from './crystal-formation.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=9';
+import { FORMATION } from './crystal-formation.js?v=12';
+import { flowerLayoutFor } from './flower.js?v=14';
 import { COLORS, rgba } from './palette.js?v=9';
 import { dotSprite, flareSprite, glowSprite, starSprite } from './sprites.js?v=9';
 
@@ -682,8 +682,16 @@ export function createMagicalLake() {
   /*  Lake                                                               */
   /* ------------------------------------------------------------------ */
 
-  function drawWaterMotion(ctx, t, s, px, py) {
+  function drawWaterMotion(ctx, t, s, px, py, reactive = null) {
     if (!mirrorBands.length) return;
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rMid = rOn ? reactive.mid : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const flow = t + rBass * 0.3 + rPulse * 0.16;
+    const reflection = 1 + 0.61 * rMid + 0.25 * rIntensity + 0.14 * rBass;
+    const lift = 1 + 0.29 * rMid + 0.205 * rIntensity;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -691,20 +699,24 @@ export function createMagicalLake() {
     /* Broad moving bands of reflected aurora light. */
     for (let i = 0; i < sheenBands.length; i += 1) {
       const b = sheenBands[i];
-      const breathe = 0.65 + 0.35 * Math.sin(t * b.speed + b.phase);
+      const breathe = 0.65 + 0.35 * Math.sin(flow * b.speed + b.phase);
       if (breathe <= 0.01) continue;
       const x =
         b.x * width +
-        Math.sin(t * b.speed * 0.7 + b.phase) * width * 0.055 +
+        Math.sin(flow * b.speed * 0.7 + b.phase) * width * 0.055 +
         px * 12 * unit;
       const y =
         lakeTop +
         (0.16 + b.y * 0.76) * regionH +
-        Math.cos(t * b.speed * 0.9 + b.phase) * 4 * unit +
+        Math.cos(flow * b.speed * 0.9 + b.phase) * 4 * unit +
         py * 3 * unit;
-      const bw = width * b.w * 2;
-      const bh = regionH * b.h * 2;
-      ctx.globalAlpha = clamp((b.alpha * breathe * s.lake * s.presence) / 0.68, 0, 1);
+      const bw = width * b.w * 2 * (1 + 0.048 * rBass);
+      const bh = regionH * b.h * 2 * (1 + 0.068 * rMid);
+      ctx.globalAlpha = clamp(
+        (b.alpha * breathe * s.lake * s.presence * lift) / 0.68,
+        0,
+        1,
+      );
       ctx.drawImage(glowSprite(b.tint), x - bw * 0.5, y - bh * 0.5, bw, bh);
     }
     ctx.globalAlpha = 1;
@@ -712,19 +724,19 @@ export function createMagicalLake() {
     /* Soft travelling light across the flower's reflection. */
     for (let i = 0; i < mirrorBands.length; i += 1) {
       const b = mirrorBands[i];
-      const pulse = 0.55 + 0.45 * Math.sin(t * b.speed + b.phase);
-      const alpha = b.alpha * pulse * s.lake * s.presence;
+      const pulse = 0.55 + 0.45 * Math.sin(flow * b.speed + b.phase);
+      const alpha = b.alpha * pulse * s.lake * s.presence * reflection;
       if (alpha <= 0.004) continue;
-      const bw = radius * b.w;
-      const bh = radius * b.h;
+      const bw = radius * b.w * (1 + 0.068 * rMid + 0.046 * rBass);
+      const bh = radius * b.h * (1 + 0.092 * rMid);
       const x =
         cx +
-        Math.sin(t * b.speed * 0.62 + b.phase) * radius * 0.06 +
+        Math.sin(flow * b.speed * 0.62 + b.phase) * radius * 0.06 +
         px * radius * 0.018;
       const y =
         horizon +
         radius * (0.16 + b.y * 1.24) +
-        Math.sin(t * b.speed * 0.84 + b.phase * 1.7) * 2.4 * unit;
+        Math.sin(flow * b.speed * 0.84 + b.phase * 1.7) * 2.4 * unit;
       ctx.globalAlpha = clamp(alpha, 0, 1);
       ctx.drawImage(glowSprite(b.tint), x - bw * 0.5, y - bh * 0.5, bw, bh);
     }
@@ -732,10 +744,11 @@ export function createMagicalLake() {
     ctx.restore();
   }
 
-  function drawLakeBack(ctx, s, px, py) {
+  function drawLakeBack(ctx, s, px, py, reactive = null) {
     if (!lakeCanvas || s.lake <= 0.0005) return;
     const t = s.t;
     const revealR = maxReveal * Math.pow(clamp(s.lake, 0, 1), 0.9);
+    const rOn = Boolean(reactive && reactive.active);
 
     ctx.save();
     if (s.lake < 0.999) {
@@ -744,11 +757,13 @@ export function createMagicalLake() {
       ctx.clip();
     }
     ctx.globalAlpha =
-      (s.lake >= 0.999 ? 1 : Math.min(1, s.lake * 1.3 + 0.08)) * s.presence;
+      (s.lake >= 0.999 ? 1 : Math.min(1, s.lake * 1.3 + 0.08)) *
+      s.presence *
+      (rOn ? 1 + 0.115 * reactive.mid + 0.09 * reactive.intensity : 1);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
     ctx.drawImage(lakeCanvas, 0, lakeTop, width, regionH);
-    drawWaterMotion(ctx, t, s, px, py);
+    drawWaterMotion(ctx, t, s, px, py, reactive);
     ctx.restore();
 
     if (s.lake > 0.0005 && s.lake < 0.999) {
@@ -784,11 +799,23 @@ export function createMagicalLake() {
     ctx.restore();
   }
 
-  function drawLakeOverlay(ctx, s, px, py) {
+  function drawLakeOverlay(ctx, s, px, py, reactive = null) {
     const t = s.t;
     const top = horizon + radius * 0.11;
     const bottom = height;
     if (bottom - top < 4) return;
+    const rOn = Boolean(reactive && reactive.active);
+    const rBass = rOn ? reactive.bass : 0;
+    const rHigh = rOn ? reactive.high : 0;
+    const rSparkle = rOn ? reactive.sparkle : 0;
+    const rIntensity = rOn ? reactive.intensity : 0;
+    const rPulse = rOn ? reactive.pulse : 0;
+    const rLowDetail = Boolean(rOn && reactive.lowDetail);
+    const flow = t + rBass * 0.34 + rPulse * 0.18;
+    const rippleLift = 1 + 0.76 * rBass + 0.27 * rIntensity + 0.18 * rPulse;
+    const rippleBow = 1 + 0.34 * rBass + 0.18 * rPulse;
+    const glintLift = 1 + 0.45 * rHigh + 0.33 * rIntensity + 0.28 * rSparkle;
+    const glintTwinkleLift = 1 + 0.56 * rHigh + 0.5 * rSparkle;
 
     ctx.save();
     ctx.beginPath();
@@ -800,50 +827,61 @@ export function createMagicalLake() {
     /* Gentle ripple crests catching light as they drift across the surface. */
     for (let i = 0; i < ripples.length; i += 1) {
       const r = ripples[i];
-      const wave = 0.5 + 0.5 * Math.sin(t * r.speed + r.phase);
-      const alpha = r.alpha * Math.pow(wave, 2.4) * s.lake * s.presence;
+      const wave = 0.5 + 0.5 * Math.sin(flow * r.speed + r.phase);
+      const alpha =
+        r.alpha * Math.pow(wave, 2.4) * s.lake * s.presence * rippleLift;
       if (alpha <= 0.006) continue;
       const depth = r.depth;
       const x =
         r.u * width +
-        Math.sin(t * r.speed * 0.42 + r.phase * 1.7) * width * 0.028 +
+        Math.sin(flow * r.speed * 0.42 + r.phase * 1.7) * width * 0.028 * (1 + 0.135 * rBass) +
         px * 14 * unit * (0.3 + depth * 0.9);
       const y =
         horizon +
         (0.07 + Math.pow(depth, 0.92) * 0.89) * (height - horizon) +
-        Math.cos(t * r.speed * 0.63 + r.phase) * 2.2 * unit +
+        Math.cos(flow * r.speed * 0.63 + r.phase) * 2.2 * unit +
         py * 4 * unit * depth;
       const half = Math.max(10 * unit, r.half * width * (0.62 + depth * 0.72));
-      const bow = half * r.bow * (0.75 + 0.25 * wave);
-      const w = r.width * unit * (0.7 + depth * 0.65);
+      const bow = half * r.bow * (0.75 + 0.25 * wave) * rippleBow;
+      const w = r.width * unit * (0.7 + depth * 0.65) * (1 + 0.16 * rBass + 0.09 * rHigh);
 
-      ctx.strokeStyle = rgba(COLORS[r.tint], alpha * 0.27);
+      ctx.strokeStyle = rgba(COLORS[r.tint], Math.min(0.75, alpha * 0.27));
       ctx.lineWidth = w * 4.2;
       ctx.beginPath();
       ctx.moveTo(x - half, y);
       ctx.quadraticCurveTo(x, y - bow, x + half, y);
       ctx.stroke();
 
-      ctx.strokeStyle = rgba(r.tint === 'white' ? COLORS.white : COLORS[r.tint], alpha * 0.84);
+      ctx.strokeStyle = rgba(
+        r.tint === 'white' ? COLORS.white : COLORS[r.tint],
+        Math.min(1, alpha * 0.84),
+      );
       ctx.lineWidth = w;
       ctx.stroke();
     }
 
-    /* Tiny star glints riding the ripple crests. */
-    for (let i = 0; i < glints.length; i += 1) {
+    /* Tiny star glints riding the ripple crests. Low quality samples every
+       other glint to keep the overlay cheap. */
+    const glintStep = rOn && rLowDetail ? 2 : 1;
+    for (let i = 0; i < glints.length; i += glintStep) {
       const g = glints[i];
-      const twinkle = Math.pow(0.5 + 0.5 * Math.sin(t * g.speed + g.phase), 3);
-      const alpha = g.alpha * (0.2 + 0.8 * twinkle) * s.lake * s.presence;
+      const baseTwinkle = Math.pow(0.5 + 0.5 * Math.sin(flow * g.speed + g.phase), 3);
+      const twinkle = Math.min(1, baseTwinkle * glintTwinkleLift);
+      const alpha =
+        g.alpha * (0.2 + 0.8 * twinkle) * s.lake * s.presence * glintLift;
       if (alpha <= 0.008) continue;
       const x =
         g.u * width +
-        Math.sin(t * g.speed * 0.37 + g.phase * 1.4) * width * 0.018 +
+        Math.sin(flow * g.speed * 0.37 + g.phase * 1.4) * width * 0.018 +
         px * 12 * unit * g.depth;
       const y =
         horizon +
         (0.07 + Math.pow(g.depth, 1.05) * 0.86) * (height - horizon) +
-        Math.cos(t * g.speed * 0.71 + g.phase) * 2 * unit;
-      const size = g.size * (0.62 + 0.5 * twinkle);
+        Math.cos(flow * g.speed * 0.71 + g.phase) * 2 * unit;
+      const size =
+        g.size *
+        (0.62 + 0.5 * twinkle) *
+        (1 + 0.23 * rSparkle + 0.11 * rHigh + 0.058 * rPulse);
       ctx.globalAlpha = clamp(alpha, 0, 1);
       ctx.drawImage(
         g.star ? starSprite(g.tint) : dotSprite(g.tint),
@@ -879,10 +917,10 @@ export function createMagicalLake() {
 
       const auraR = radius * (1.72 + 0.34 * gather + 0.56 * s.release);
       const aura = ctx.createRadialGradient(cx, cy, radius * 0.14, cx, cy, auraR);
-      aura.addColorStop(0, rgba([255, 234, 242], 0.44 * auraAlpha));
-      aura.addColorStop(0.2, rgba([255, 178, 222], 0.32 * auraAlpha));
-      aura.addColorStop(0.42, rgba([176, 188, 255], 0.2 * auraAlpha));
-      aura.addColorStop(0.68, rgba([138, 132, 246], 0.11 * auraAlpha));
+      aura.addColorStop(0, rgba([255, 226, 240], 0.075 * auraAlpha));
+      aura.addColorStop(0.2, rgba([255, 172, 218], 0.11 * auraAlpha));
+      aura.addColorStop(0.42, rgba([176, 192, 255], 0.25 * auraAlpha));
+      aura.addColorStop(0.68, rgba([138, 134, 246], 0.175 * auraAlpha));
       aura.addColorStop(1, rgba([110, 120, 240], 0));
       ctx.fillStyle = aura;
       ctx.beginPath();
@@ -893,14 +931,15 @@ export function createMagicalLake() {
       if (since >= 0) {
         const bloomR = radius * (1.2 + 0.7 * s.release + 0.16 * s.releaseBurst);
         const bloomA =
-          clamp(s.release * 0.46 + s.releaseBurst * 0.16, 0, 0.56) *
+          clamp(s.release * 0.24 + s.releaseBurst * 0.09, 0, 0.3) *
           smoothstep(0, 0.08, since) *
           s.presence;
         if (bloomA > 0.004) {
           const coreBloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, bloomR);
-          coreBloom.addColorStop(0, rgba([255, 246, 250], bloomA));
-          coreBloom.addColorStop(0.24, rgba([255, 196, 228], bloomA * 0.68));
-          coreBloom.addColorStop(0.56, rgba([172, 202, 255], bloomA * 0.28));
+          coreBloom.addColorStop(0, rgba([255, 226, 210], bloomA));
+          coreBloom.addColorStop(0.24, rgba([255, 178, 212], bloomA * 0.56));
+          coreBloom.addColorStop(0.56, rgba([172, 202, 255], bloomA * 0.48));
+          coreBloom.addColorStop(0.8, rgba([140, 160, 248], bloomA * 0.18));
           coreBloom.addColorStop(1, rgba([132, 150, 246], 0));
           ctx.fillStyle = coreBloom;
           ctx.beginPath();
@@ -910,7 +949,7 @@ export function createMagicalLake() {
       }
 
       const flareSize = radius * (3.2 + 0.5 * gather + 1.5 * s.release);
-      const flareAlpha = clamp(auraAlpha * (0.58 + 0.64 * s.release), 0, 1);
+      const flareAlpha = clamp(auraAlpha * (0.44 + 0.46 * s.release), 0, 1);
       ctx.globalCompositeOperation = 'lighter';
       ctx.save();
       ctx.translate(cx, cy);
@@ -925,7 +964,7 @@ export function createMagicalLake() {
       );
       ctx.rotate(-0.5 + Math.sin(t * 0.4) * 0.04);
       const warmSize = flareSize * 0.78;
-      ctx.globalAlpha = flareAlpha * 0.9;
+      ctx.globalAlpha = flareAlpha * 0.78;
       ctx.drawImage(
         flareSprite('warm'),
         -warmSize * 0.5,
@@ -1145,10 +1184,11 @@ export function createMagicalLake() {
     cursor = null,
     reduceMotion = false,
     presence = 1,
+    reactive = null,
   ) {
     const s = resolve(time, reduceMotion, presence);
     if (!s.active || s.presence <= 0.002) return;
-    drawLakeBack(ctx, s, px, py);
+    drawLakeBack(ctx, s, px, py, reactive);
     drawBloomBack(ctx, s, px, py);
   }
 
@@ -1160,10 +1200,11 @@ export function createMagicalLake() {
     cursor = null,
     reduceMotion = false,
     presence = 1,
+    reactive = null,
   ) {
     const s = resolve(time, reduceMotion, presence);
     if (!s.active || s.presence <= 0.002) return;
-    if (s.lake > 0.0005) drawLakeOverlay(ctx, s, px, py);
+    if (s.lake > 0.0005) drawLakeOverlay(ctx, s, px, py, reactive);
     drawBloomFront(ctx, s, px, py);
     drawFireflies(ctx, s, px, py, false);
     drawFireflies(ctx, s, px, py, true);

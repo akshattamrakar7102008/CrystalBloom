@@ -133,19 +133,45 @@ export function samplePoint(rng, { ambientWeight = 0.15, stageStrength = 0.9 } =
   };
 }
 
+const QUALITY_PRESETS = Object.freeze({
+  /* Auto is the original Milestone 9 budget, unchanged. */
+  auto: Object.freeze({ pixelBudget: 9_000_000, minDpr: 1, density: 1 }),
+  high: Object.freeze({ pixelBudget: 16_000_000, minDpr: 1, density: 1 }),
+  medium: Object.freeze({ pixelBudget: 5_000_000, minDpr: 0.75, density: 0.75 }),
+  low: Object.freeze({ pixelBudget: 2_500_000, minDpr: 0.5, density: 0.5 }),
+});
+
+export const QUALITY_MODES = Object.freeze(Object.keys(QUALITY_PRESETS));
+
+export function normalizeQualityMode(mode) {
+  return typeof mode === 'string' && Object.hasOwn(QUALITY_PRESETS, mode)
+    ? mode
+    : 'auto';
+}
+
+/** Drawing-buffer DPR for a viewport and quality mode. */
+export function resolveQualityDpr(width, height, deviceDpr = 1, mode = 'auto') {
+  const preset = QUALITY_PRESETS[normalizeQualityMode(mode)];
+  const cap = Math.min(Number.isFinite(deviceDpr) && deviceDpr > 0 ? deviceDpr : 1, 2);
+  const budgetDpr = Math.sqrt(preset.pixelBudget / Math.max(1, width * height));
+  return Math.max(preset.minDpr, Math.min(cap, budgetDpr));
+}
+
 /** Density and visual scale budgets for the current viewport. */
-export function qualityFor(width, height) {
+export function qualityFor(width, height, mode = 'auto') {
+  const preset = QUALITY_PRESETS[normalizeQualityMode(mode)];
   const area = width * height;
   const areaFactor = clamp(Math.sqrt(area / (1440 * 900)), 0.5, 1.25);
   const smallestSide = Math.min(width, height);
+  const density = preset.density;
 
   return Object.freeze({
     areaFactor,
     scale: clamp(smallestSide / 900, 0.68, 1.08),
-    staticDust: Math.round(13500 * areaFactor),
-    dust: Math.round(920 * areaFactor),
-    stars: Math.round(128 * areaFactor),
-    crystals: Math.round(22 * areaFactor),
-    bokeh: Math.round(24 * Math.sqrt(areaFactor)),
+    staticDust: Math.round(13500 * areaFactor * density),
+    dust: Math.round(920 * areaFactor * density),
+    stars: Math.round(128 * areaFactor * density),
+    crystals: Math.round(22 * areaFactor * density),
+    bokeh: Math.round(24 * Math.sqrt(areaFactor) * density),
   });
 }

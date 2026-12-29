@@ -1,4 +1,4 @@
-import { MAGICAL } from './magical-lake.js?v=9';
+import { MAGICAL } from './magical-lake.js?v=13';
 
 /*
  * Milestone 9 — seamless loop clock and return choreography.
@@ -15,6 +15,9 @@ export const LOOP = Object.freeze({
   /* Leaving the reduced-motion still resumes inside the final hold. */
   resumeAt: 40.5,
 });
+
+/* The playback rates offered by the cinematic controls. */
+export const PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 1.5, 2]);
 
 /*
  * Independent presence windows for the return. Each curve is 1 before its
@@ -71,15 +74,22 @@ export function resolveReturn(time) {
 
 /*
  * Clock owner. `advance` is called only by the running rAF loop, so hidden
- * tabs and reduced-motion pauses never accumulate wall-clock time.
+ * tabs, explicit pauses and reduced-motion pauses never accumulate wall-clock
+ * time. The story clock is the only clock controls may seek; the ambient clock
+ * keeps running continuously so persistent sky layers never jump.
  */
 export function createLoopTimeline() {
   let storyTime = 0;
   let ambientTime = 0;
   let cycleIndex = 0;
+  let paused = false;
+  let speed = 1;
 
   function advance(dt) {
-    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (paused) return snapshot();
+
+    const elapsed = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    const step = elapsed * speed;
     if (step <= 0) return snapshot();
 
     ambientTime += step;
@@ -89,6 +99,32 @@ export function createLoopTimeline() {
       storyTime -= cycles * LOOP.duration;
       cycleIndex += cycles;
     }
+    return snapshot();
+  }
+
+  function pause() {
+    paused = true;
+    return snapshot();
+  }
+
+  function resume() {
+    paused = false;
+    return snapshot();
+  }
+
+  /*
+   * Seeking only moves the story clock, leaving the ambient phase and cycle
+   * counter untouched. The inclusive end position renders the seam without
+   * counting as a wrap; the next running frame carries it naturally into 0.
+   */
+  function seek(time) {
+    const next = Number.isFinite(time) ? time : 0;
+    storyTime = clamp(next, 0, LOOP.duration);
+    return snapshot();
+  }
+
+  function setSpeed(nextSpeed) {
+    if (PLAYBACK_SPEEDS.includes(nextSpeed)) speed = nextSpeed;
     return snapshot();
   }
 
@@ -103,11 +139,15 @@ export function createLoopTimeline() {
   }
 
   function snapshot() {
-    return { storyTime, ambientTime, cycleIndex };
+    return { storyTime, ambientTime, cycleIndex, paused, speed };
   }
 
   return {
     advance,
+    pause,
+    resume,
+    seek,
+    setSpeed,
     resumeFromStill,
     snapshot,
   };

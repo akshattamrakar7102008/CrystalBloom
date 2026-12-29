@@ -1,5 +1,5 @@
 import { clamp, createRng } from '../core/random.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=14';
 import { COLORS, rgba } from './palette.js?v=9';
 import { dotSprite, glowSprite } from './sprites.js?v=9';
 
