@@ -989,8 +989,8 @@ test('reactive controls live inside the expandable panel with accessible state a
   const scene = read('js/scene/cosmic-scene.js');
   const html = read('index.html');
 
-  assert.match(html, /css\/controls\.css\?v=18/);
-  assert.match(html, /js\/main\.js\?v=23/);
+  assert.match(html, /css\/controls\.css\?v=21/);
+  assert.match(html, /js\/main\.js\?v=32/);
   assert.match(controls, /reactive-settings\.js\?v=3/);
   assert.match(controls, /loadReactiveSettings\(\)/);
   assert.match(controls, /saveReactiveSettings\(/);
@@ -1027,7 +1027,7 @@ test('reactive controls live inside the expandable panel with accessible state a
 
 test('scene layers accept optional reactive data and preserve the zero baseline', () => {
   const layers = {
-    'js/scene/flower.js': [/function renderFlower\(time, pointerX, pointerY, reveal = 1, reactive = null\)/, /reactive && reactive\.active/],
+    'js/scene/flower.js': [/function renderFlower\(time, pointerX, pointerY, reveal = 1, reactive = null(?:, buildMirror = true)?\)/, /reactive && reactive\.active/],
     'js/scene/particles.js': [/opacity = 1,\s*reactive = null,/, /reactive && reactive\.active/],
     'js/scene/aurora.js': [/function draw\(ctx, time, alpha, driftX = 0, driftY = 0, reactive = null\)/, /reactive && reactive\.active/],
     'js/scene/magical-lake.js': [/presence = 1,\s*reactive = null,/, /reactive && reactive\.active/],

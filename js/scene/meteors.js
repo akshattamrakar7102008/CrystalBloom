@@ -1,6 +1,6 @@
 import { createRng } from '../core/random.js?v=9';
-import { COLORS, rgba } from './palette.js?v=9';
-import { glowSprite } from './sprites.js?v=9';
+import { COLORS, rgba } from './palette.js?v=10';
+import { glowSprite } from './sprites.js?v=12';
 
 const METEOR_SEED = 0x6d657465;
 const FIRST_START = 3.8;

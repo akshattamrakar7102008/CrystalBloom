@@ -1,24 +1,29 @@
 import { clamp, lerp } from '../core/random.js?v=9';
-import { createAtmosphere } from './atmosphere.js?v=9';
-import { createAurora } from './aurora.js?v=11';
-import { AWAKENING, createAwakening } from './awakening.js?v=9';
-import { createBackdrop } from './backdrop.js?v=10';
-import { createCrystalFormation } from './crystal-formation.js?v=12';
-import { SHARDS, createCrystalShards } from './crystal-shards.js?v=11';
-import { createFlowerField } from './flower-field.js?v=12';
-import { createFlower, flowerLayoutFor } from './flower.js?v=14';
+import { createAtmosphere } from './atmosphere.js?v=12';
+import { createAurora } from './aurora.js?v=13';
+import { AWAKENING, createAwakening } from './awakening.js?v=12';
+import { createBackdrop } from './backdrop.js?v=12';
+import { createCrystalFormation } from './crystal-formation.js?v=15';
+import { SHARDS, createCrystalShards } from './crystal-shards.js?v=14';
+import { createFlowerField } from './flower-field.js?v=15';
+import { createFlower, flowerLayoutFor } from './flower.js?v=18';
 import {
   normalizeQualityMode,
   qualityFor,
   resolveQualityDpr,
 } from './field.js?v=10';
-import { createMagicalLake } from './magical-lake.js?v=13';
-import { resolveReturn } from './loop-timeline.js?v=13';
-import { createMeteorLayer } from './meteors.js?v=9';
-import { createMountains } from './mountains.js?v=12';
-import { createNebula } from './nebula.js?v=9';
-import { createNetworkLayer } from './network.js?v=12';
-import { createParticleLayer } from './particles.js?v=12';
+import { createMagicalLake } from './magical-lake.js?v=16';
+import { resolveReturn } from './loop-timeline.js?v=15';
+import { createMeteorLayer } from './meteors.js?v=11';
+import { createMountains } from './mountains.js?v=14';
+import { createNebula } from './nebula.js?v=11';
+import { createNetworkLayer } from './network.js?v=14';
+import { createParticleLayer } from './particles.js?v=14';
+import { setBakeFilters } from './sprite-bake.js?v=3';
+import {
+  DEFAULT_VISUAL_RENDER_PARAMS,
+  deriveVisualRenderParams,
+} from './visual-settings.js?v=4';
 import {
   applyReactiveProfile,
   createReactiveProfile,
@@ -105,6 +110,32 @@ export function createCosmicScene(canvas) {
   const reactiveProfile = createReactiveProfile();
   let audioAnalysis = null;
   let audioSettings = null;
+  /* M11-B: the single derived visual-settings object consumed by every layer. */
+  let visualParams = DEFAULT_VISUAL_RENDER_PARAMS;
+
+  function syncVisualParams() {
+    /* M12-A: hand the derived colour filters to the sprite pre-bake module so
+       cached layers can bake them once instead of filtering every draw op. */
+    setBakeFilters(visualParams.environment.filter, visualParams.flower.filter);
+    atmosphere.setVisualParams(visualParams);
+    aurora.setVisualParams(visualParams);
+    particles.setVisualParams(visualParams);
+    flower.setVisualParams(visualParams);
+    field.setVisualParams(visualParams);
+    shards.setVisualParams(visualParams);
+    formation.setVisualParams(visualParams);
+    lake.setVisualParams(visualParams);
+  }
+
+  /** Applies visual customization settings through the shared derived params. */
+  function setVisualSettings(settings) {
+    visualParams = deriveVisualRenderParams(settings);
+    syncVisualParams();
+    return visualParams;
+  }
+
+  /* Per-frame colour filters are read from visualParams at draw time. */
+  syncVisualParams();
 
   function measure() {
     const rect = stage.getBoundingClientRect();
@@ -275,6 +306,7 @@ export function createCosmicScene(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
 
     /*
      * Cinematic transformation timeline. Reduced motion jumps straight to the
@@ -380,27 +412,36 @@ export function createCosmicScene(canvas) {
       qualityDensity(),
     );
 
+    /* M11-B: neutral defaults leave these empty so M10 pixels are untouched. */
+    const envFilter = visualParams.environment.filter;
+    const flowerFilter = visualParams.flower.filter;
+
     /* ---- Milestones 1–3: night sky, stars, geometry and crystal bloom ---- */
+    if (envFilter) ctx.filter = envFilter;
     backdrop.draw(ctx, ambient, dx, dy, backdropAlpha);
     nebula.draw(ctx, ambient, dx, dy, nebulaAlpha);
 
     /* ---- Milestone 4: aurora sky wash and flowing ribbons ---- */
     aurora.drawSky(ctx, skyIn, reactive);
     aurora.draw(ctx, t, auroraIn, dx, dy, reactive);
+    if (envFilter) ctx.filter = 'none';
 
     particles.draw(ctx, ambient, dx, dy, cursor, particleAlpha, reactive);
+    if (flowerFilter) ctx.filter = flowerFilter;
     if (!reduceMotion && story < AWAKENING.landscapeStart) {
       awakening.drawBack(ctx, story, px, py, cursor, false);
     }
     if (!formationActive) {
       shards.drawBack(ctx, story, px, py, cursor, reduceMotion, reactive);
     }
+    if (flowerFilter) ctx.filter = 'none';
     network.draw(ctx, ambient, px, py, cursor, reduceMotion, networkAlpha);
     if (!reduceMotion) {
       meteors.draw(ctx, width, height, story, meteorAlpha, cycleIndex);
     }
 
     /* ---- Distant ranges, ambient light, lake/shore and back blossoms ---- */
+    if (envFilter) ctx.filter = envFilter;
     mountains.draw(
       ctx,
       t,
@@ -410,19 +451,27 @@ export function createCosmicScene(canvas) {
       pMountains,
     );
     atmosphere.drawAmbient(ctx, t, ambientIn);
+    if (envFilter) ctx.filter = 'none';
 
     if (lakeActive) {
       /* Milestone 8: the cracked ground transforms into the reflective lake. */
       if (formationActive && lakeState.lake < 0.999) {
+        if (flowerFilter) ctx.filter = flowerFilter;
         formation.drawGround(ctx, story, px, py, reduceMotion);
+        if (flowerFilter) ctx.filter = 'none';
       }
       if (pLake > 0.002) {
+        if (envFilter) ctx.filter = envFilter;
         lake.drawBack(ctx, story, px, py, cursor, reduceMotion, pLake, reactive);
+        if (envFilter) ctx.filter = 'none';
       }
       if (mistIn > 0.002) {
+        if (envFilter) ctx.filter = envFilter;
         atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+        if (envFilter) ctx.filter = 'none';
       }
       if (pField > 0.002) {
+        if (flowerFilter) ctx.filter = flowerFilter;
         field.drawBack(
           ctx,
           story,
@@ -435,8 +484,10 @@ export function createCosmicScene(canvas) {
           true,
           pField,
         );
+        if (flowerFilter) ctx.filter = 'none';
       }
     } else {
+      if (flowerFilter) ctx.filter = flowerFilter;
       field.drawBack(
         ctx,
         story,
@@ -449,31 +500,43 @@ export function createCosmicScene(canvas) {
         false,
         pField,
       );
+      if (flowerFilter) ctx.filter = 'none';
       if (mistIn > 0.002) {
+        if (envFilter) ctx.filter = envFilter;
         atmosphere.drawMist(ctx, t, mistIn, dx, dy);
+        if (envFilter) ctx.filter = 'none';
       }
 
       /* ---- Milestone 7: glowing cracked ground beneath the forming bloom ---- */
       if (formationActive) {
+        if (flowerFilter) ctx.filter = flowerFilter;
         formation.drawGround(ctx, story, px, py, reduceMotion);
         formation.drawBack(ctx, story, px, py, cursor, reduceMotion, reactive);
+        if (flowerFilter) ctx.filter = 'none';
       }
     }
 
     /* ---- The crystal bloom remains the luminous focal point ---- */
     if (flowerOpacity > 0.002) {
+      if (flowerFilter) ctx.filter = flowerFilter;
       flower.draw(ctx, flowerTime, px, py, flowerReveal, flowerOpacity, reactive);
+      if (flowerFilter) ctx.filter = 'none';
     }
     if (!reduceMotion && story < AWAKENING.landscapeStart) {
+      if (flowerFilter) ctx.filter = flowerFilter;
       awakening.drawFront(ctx, story, px, py, cursor, false);
+      if (flowerFilter) ctx.filter = 'none';
     }
 
     /* ---- Milestone 8: ripples, release sparks and lake fireflies ---- */
     if (lakeActive && pLake > 0.002) {
+      if (envFilter) ctx.filter = envFilter;
       lake.drawFront(ctx, story, px, py, cursor, reduceMotion, pLake, reactive);
+      if (envFilter) ctx.filter = 'none';
     }
 
     /* ---- Foreground blossoms, motes, bokeh and low mist ---- */
+    if (flowerFilter) ctx.filter = flowerFilter;
     field.drawFront(
       ctx,
       story,
@@ -484,11 +547,15 @@ export function createCosmicScene(canvas) {
       reduceMotion,
       pField,
     );
+    if (flowerFilter) ctx.filter = 'none';
+    if (envFilter) ctx.filter = envFilter;
     atmosphere.drawFront(ctx, t, airIn, cursor, px, py, reduceMotion);
+    if (envFilter) ctx.filter = 'none';
 
     /* ---- Milestones 6–8: crystals, bloom energy and ambient motes ---- */
     if (formationActive) {
       if (pFormation > 0.002) {
+        if (flowerFilter) ctx.filter = flowerFilter;
         formation.drawFront(
           ctx,
           story,
@@ -499,9 +566,12 @@ export function createCosmicScene(canvas) {
           pFormation,
           reactive,
         );
+        if (flowerFilter) ctx.filter = 'none';
       }
     } else {
+      if (flowerFilter) ctx.filter = flowerFilter;
       shards.drawFront(ctx, story, px, py, cursor, reduceMotion, reactive);
+      if (flowerFilter) ctx.filter = 'none';
     }
   }
 
@@ -514,6 +584,8 @@ export function createCosmicScene(canvas) {
     getQuality,
     getQualityTier,
     setAudioReactive,
+    setVisualSettings,
+    getVisualRenderParams: () => visualParams,
     getReactiveProfile: () => reactiveProfile,
   };
 }

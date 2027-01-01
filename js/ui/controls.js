@@ -1,16 +1,16 @@
-import { PLAYBACK_SPEEDS } from '../scene/loop-timeline.js?v=13';
+import { PLAYBACK_SPEEDS } from '../scene/loop-timeline.js?v=15';
 import {
   SCENES,
   TIMELINE_DURATION,
   sceneIndexAt,
-} from './scenes.js?v=14';
+} from './scenes.js?v=17';
 import { SOUNDTRACKS } from '../audio/soundtracks.js?v=14';
 import {
   ARRANGEMENTS,
   ARRANGEMENT_COPY,
   MIN_SEGMENT_LENGTH,
   validateSegment,
-} from '../audio/playback-plan.js?v=18';
+} from '../audio/playback-plan.js?v=20';
 import {
   DEFAULT_WAVEFORM_BINS,
   buildWaveform,
@@ -42,6 +42,16 @@ import {
   normalizeReactiveSettings,
   saveReactiveSettings,
 } from '../audio/reactive-settings.js?v=3';
+import {
+  VISUAL_CUSTOM_PRESET,
+  VISUAL_PRESETS,
+  VISUAL_PRESET_IDS,
+  VISUAL_SETTINGS_SCHEMA,
+  VISUAL_SETTING_GROUPS,
+  applyVisualPreset,
+  deriveVisualRenderParams,
+  normalizeVisualSettings,
+} from '../scene/visual-settings.js?v=4';
 
 const ICON_BASE =
   'viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"';
@@ -64,6 +74,7 @@ const ICONS = {
   volumeMute: `<svg ${ICON_BASE}><path d="M4 9.5v5h3.2l4.3 3.6V5.9L7.2 9.5H4Z"/><path d="m15.5 9.5 4.5 5M20 9.5l-4.5 5"/></svg>`,
   captions: `<svg ${ICON_BASE}><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9.8 10.3a2.1 2.1 0 1 0 0 3.4"/><path d="M15.9 10.3a2.1 2.1 0 1 0 0 3.4"/></svg>`,
   pulse: `<svg ${ICON_BASE}><path d="M3 12h3.6l2.2-6 4 12 2.4-6H21"/></svg>`,
+  visual: `<svg ${ICON_BASE}><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="9.5" cy="12" r="2.2"/><circle cx="17.5" cy="17" r="2.2"/></svg>`,
 };
 
 function readLyricsFileText(file) {
@@ -213,6 +224,91 @@ function reactivePresetButtons() {
         aria-label="${REACTIVE_PRESETS[id].label} audio reactivity"
       >${REACTIVE_PRESETS[id].label}</button>`,
   ).join('');
+}
+
+function formatVisualValue(fieldKey, value) {
+  if (fieldKey === 'hueShift') {
+    const rounded = Math.round(value);
+    return rounded > 0 ? `+${rounded}°` : `${rounded}°`;
+  }
+  return `${Math.round(value * 100)}%`;
+}
+
+function visualFieldId(groupKey, fieldKey) {
+  return `cinema-visual-${groupKey}-${fieldKey}`;
+}
+
+function visualRangePercent(field, value) {
+  const span = field.max - field.min;
+  if (!(span > 0)) return 0;
+  return clampNumber(((value - field.min) / span) * 100, 0, 100);
+}
+
+function visualPresetButtons() {
+  return VISUAL_PRESET_IDS.map((id) => {
+    const preset = VISUAL_PRESETS[id];
+    return `
+      <button
+        type="button"
+        class="cinema-visual__preset"
+        data-visual-preset="${id}"
+        aria-pressed="false"
+        aria-label="${preset.label} visual preset: ${preset.description}"
+        title="${preset.description}"
+      >
+        <span class="cinema-visual__preset-dot" aria-hidden="true"></span>
+        <span>${preset.label}</span>
+      </button>`;
+  }).join('');
+}
+
+function visualGroupsTemplate() {
+  return VISUAL_SETTING_GROUPS.map((groupKey, groupIndex) => {
+    const group = VISUAL_SETTINGS_SCHEMA[groupKey];
+    const fields = Object.entries(group.fields)
+      .map(([fieldKey, field]) => {
+        const id = visualFieldId(groupKey, fieldKey);
+        const valueId = `${id}-value`;
+        const valueText = formatVisualValue(fieldKey, field.default);
+        const percent = visualRangePercent(field, field.default);
+        return `
+          <div class="cinema-visual__field">
+            <div class="cinema-visual__field-head">
+              <label class="cinema-visual__field-label" for="${id}">${field.label}</label>
+              <output
+                class="cinema-visual__value"
+                id="${valueId}"
+                for="${id}"
+                data-visual-value="${groupKey}.${fieldKey}"
+              >${valueText}</output>
+            </div>
+            <input
+              id="${id}"
+              type="range"
+              class="cinema-music__range cinema-visual__range"
+              data-visual-field="${groupKey}.${fieldKey}"
+              min="${field.min}"
+              max="${field.max}"
+              step="${field.step}"
+              value="${field.default}"
+              aria-label="${field.label}"
+              aria-valuetext="${field.label}: ${valueText}"
+              aria-describedby="${valueId}"
+              style="--volume:${percent.toFixed(2)}%"
+            >
+          </div>`;
+      })
+      .join('');
+    return `
+      <details
+        class="cinema-visual__group"
+        data-visual-group="${groupKey}"
+        ${groupIndex === 0 ? 'open' : ''}
+      >
+        <summary class="cinema-visual__summary">${group.label}</summary>
+        <div class="cinema-visual__fields">${fields}</div>
+      </details>`;
+  }).join('');
 }
 
 function interfaceTemplate() {
@@ -385,6 +481,64 @@ function interfaceTemplate() {
               </button>
             </div>
           </div>
+        </div>
+
+        <div
+          class="cinema-visual"
+          data-visual
+          role="group"
+          aria-labelledby="cinema-visual-label"
+        >
+          <div class="cinema-visual__head">
+            <p class="cinema-panel__label" id="cinema-visual-label">
+              ${ICONS.visual}
+              <span>Visual settings</span>
+            </p>
+            <span class="cinema-visual__badge" data-visual-active>Crystal Paradise</span>
+          </div>
+          <p class="cinema-visual__description" data-visual-description></p>
+          <div
+            class="cinema-visual__presets"
+            role="group"
+            aria-labelledby="cinema-visual-presets-label"
+          >
+            <span
+              class="cinema-visual__sublabel"
+              id="cinema-visual-presets-label"
+            >Preset</span>
+            <div class="cinema-visual__preset-grid">
+              ${visualPresetButtons()}
+            </div>
+          </div>
+          <div class="cinema-visual__groups">
+            ${visualGroupsTemplate()}
+          </div>
+          <div class="cinema-visual__actions">
+            <button
+              type="button"
+              class="cinema-chip"
+              data-action="visual-save"
+            >Save custom configuration</button>
+            <button
+              type="button"
+              class="cinema-chip"
+              data-action="visual-restore"
+              disabled
+              title="No saved custom configuration yet"
+            >Restore saved configuration</button>
+            <button
+              type="button"
+              class="cinema-chip"
+              data-action="visual-reset"
+            >Reset to original defaults</button>
+          </div>
+          <p
+            class="cinema-visual__status"
+            data-visual-status
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
         </div>
 
         <div
@@ -873,6 +1027,16 @@ export function createCinematicInterface({
     currentTime: root.querySelector('[data-current-time]'),
     sceneLabel: root.querySelector('[data-scene-label]'),
     reducedNote: root.querySelector('[data-reduced-note]'),
+    visual: root.querySelector('[data-visual]'),
+    visualActive: root.querySelector('[data-visual-active]'),
+    visualDescription: root.querySelector('[data-visual-description]'),
+    visualPresets: [...root.querySelectorAll('[data-visual-preset]')],
+    visualFields: [...root.querySelectorAll('[data-visual-field]')],
+    visualValues: [...root.querySelectorAll('[data-visual-value]')],
+    visualSave: root.querySelector('[data-action="visual-save"]'),
+    visualRestore: root.querySelector('[data-action="visual-restore"]'),
+    visualReset: root.querySelector('[data-action="visual-reset"]'),
+    visualStatus: root.querySelector('[data-visual-status]'),
     reactive: root.querySelector('[data-reactive]'),
     reactiveToggle: root.querySelector('[data-reactive-toggle]'),
     reactiveToggleLabel: root.querySelector('[data-reactive-toggle-label]'),
@@ -992,6 +1156,20 @@ export function createCinematicInterface({
   let reactiveSettings = loadReactiveSettings();
   let reactiveUnavailableState = false;
   let lastReactiveUiKey = '';
+
+  /* M11-C — visual customization panel state (active settings live in main). */
+  const visualFieldInputs = new Map(
+    els.visualFields.map((input) => [input.dataset.visualField, input]),
+  );
+  const visualValueOutputs = new Map(
+    els.visualValues.map((output) => [output.dataset.visualValue, output]),
+  );
+  let visualSettings = normalizeVisualSettings();
+  let savedVisualSettings = null;
+  let visualStatus = { text: '', error: false };
+  let lastVisualUiKey = '';
+  let lastVisualRevision = null;
+  let lastAppliedVisualFilterKey = null;
 
   /* Stage 6 — timed lyrics, poetic text and captions. */
   let captionsEnabled = false;
@@ -2107,7 +2285,11 @@ export function createCinematicInterface({
   }
 
   function setPanelOpen(open) {
-    panelOpen = Boolean(open);
+    const nextOpen = Boolean(open);
+    if (nextOpen === false && panelOpen && els.panel.contains(document.activeElement)) {
+      els.panelToggle.focus({ preventScroll: true });
+    }
+    panelOpen = nextOpen;
     els.panel.hidden = !panelOpen;
     root.classList.toggle('is-panel-open', panelOpen);
     els.panelToggle.setAttribute('aria-expanded', String(panelOpen));
@@ -2259,6 +2441,322 @@ export function createCinematicInterface({
     updateReactive(true);
     if (notify) emitReactiveChange();
     return reactiveSettings;
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  M11-C — visual customization controls
+   * ------------------------------------------------------------------ */
+
+  function syncSavedVisualState() {
+    if (typeof clock.getSavedVisualSettings !== 'function') return;
+    const saved = clock.getSavedVisualSettings();
+    savedVisualSettings = saved ? normalizeVisualSettings(saved) : null;
+  }
+
+  function activeVisualPreset() {
+    return Object.hasOwn(VISUAL_PRESETS, visualSettings.preset)
+      ? VISUAL_PRESETS[visualSettings.preset]
+      : null;
+  }
+
+  function updateVisual(force = false) {
+    if (!els.visual) return;
+    const preset = activeVisualPreset();
+    const savedReady = Boolean(savedVisualSettings);
+    const key = [
+      visualSettings.preset,
+      ...VISUAL_SETTING_GROUPS.flatMap((groupKey) =>
+        Object.keys(VISUAL_SETTINGS_SCHEMA[groupKey].fields).map(
+          (fieldKey) => visualSettings[groupKey][fieldKey],
+        ),
+      ),
+      savedReady,
+      visualStatus.text,
+      visualStatus.error,
+    ].join('|');
+    if (!force && key === lastVisualUiKey) return;
+    lastVisualUiKey = key;
+
+    const isCustom = visualSettings.preset === VISUAL_CUSTOM_PRESET;
+    els.visual.dataset.preset = visualSettings.preset;
+    els.visual.classList.toggle('is-custom', isCustom);
+
+    if (els.visualActive) {
+      els.visualActive.textContent = preset ? preset.label : 'Custom';
+    }
+    if (els.visualDescription) {
+      els.visualDescription.textContent = preset
+        ? preset.description
+        : 'Custom configuration — refine any control below to shape your own look.';
+    }
+
+    for (const button of els.visualPresets) {
+      button.setAttribute(
+        'aria-pressed',
+        String(button.dataset.visualPreset === visualSettings.preset),
+      );
+    }
+
+    for (const [groupKey, group] of Object.entries(VISUAL_SETTINGS_SCHEMA)) {
+      for (const [fieldKey, field] of Object.entries(group.fields)) {
+        const path = `${groupKey}.${fieldKey}`;
+        const value = visualSettings[groupKey][fieldKey];
+        const display = formatVisualValue(fieldKey, value);
+        const input = visualFieldInputs.get(path);
+        if (input) {
+          const valueText = String(value);
+          if (input.value !== valueText) input.value = valueText;
+          if (input.dataset.visualDisplay !== display) {
+            input.dataset.visualDisplay = display;
+            input.style.setProperty(
+              '--volume',
+              `${visualRangePercent(field, value).toFixed(2)}%`,
+            );
+            input.setAttribute('aria-valuetext', `${field.label}: ${display}`);
+          }
+        }
+        const output = visualValueOutputs.get(path);
+        if (output && output.textContent !== display) {
+          output.textContent = display;
+        }
+      }
+    }
+
+    if (els.visualRestore) {
+      els.visualRestore.disabled = !savedReady;
+      els.visualRestore.title = savedReady
+        ? 'Restore your saved custom configuration'
+        : 'No saved custom configuration yet';
+    }
+    if (els.visualStatus) {
+      els.visualStatus.hidden = !visualStatus.text;
+      els.visualStatus.textContent = visualStatus.text;
+      els.visualStatus.classList.toggle('is-error', Boolean(visualStatus.error));
+    }
+  }
+
+  function adoptVisualFromClock(force = false) {
+    if (typeof clock.getVisualSettings !== 'function') {
+      if (force) updateVisual(true);
+      return;
+    }
+    const revision =
+      typeof clock.getVisualRevision === 'function'
+        ? clock.getVisualRevision()
+        : null;
+    if (!force && revision !== null && revision === lastVisualRevision) return;
+    visualSettings = normalizeVisualSettings(clock.getVisualSettings());
+    lastVisualRevision = revision;
+    updateVisual(true);
+  }
+
+  function pollVisualSettings() {
+    if (pendingVisualPreview) return;
+    if (typeof clock.getVisualRevision !== 'function') return;
+    const revision = clock.getVisualRevision();
+    if (revision === lastVisualRevision) return;
+    adoptVisualFromClock();
+  }
+
+  /* M12-A: colour-filter previews re-bake cached scene layers. Coalesce
+     rapid slider input to a bounded cadence while keeping lightweight
+     parameter changes immediate; release/preset actions always apply the
+     exact committed settings synchronously. */
+  const VISUAL_FILTER_PREVIEW_INTERVAL_MS = 60;
+  let pendingVisualPreview = null;
+  let visualPreviewTimer = 0;
+  let lastVisualFilterPreviewAt = 0;
+
+  function visualFilterKey(settings) {
+    const params = deriveVisualRenderParams(settings);
+    return `${params.environment.filter}|${params.flower.filter}`;
+  }
+
+  function cancelPendingVisualPreview() {
+    if (visualPreviewTimer) {
+      clearTimeout(visualPreviewTimer);
+      visualPreviewTimer = 0;
+    }
+    pendingVisualPreview = null;
+  }
+
+  function applyVisualPreview(normalized, filterKey) {
+    let applied = normalized;
+    if (typeof clock.previewVisualSettings === 'function') {
+      const result = clock.previewVisualSettings(normalized);
+      if (result) applied = normalizeVisualSettings(result);
+    }
+    visualSettings = applied;
+    lastVisualFilterPreviewAt = performance.now();
+    if (filterKey !== null) lastAppliedVisualFilterKey = filterKey;
+    lastVisualRevision =
+      typeof clock.getVisualRevision === 'function'
+        ? clock.getVisualRevision()
+        : lastVisualRevision;
+    updateVisual(true);
+    return visualSettings;
+  }
+
+  function flushPendingVisualPreview() {
+    visualPreviewTimer = 0;
+    const pending = pendingVisualPreview;
+    pendingVisualPreview = null;
+    if (!pending) return;
+    applyVisualPreview(pending, visualFilterKey(pending));
+  }
+
+  function commitVisualSettings(next, status = null, persist = true) {
+    const normalized = normalizeVisualSettings(next);
+    if (persist) {
+      cancelPendingVisualPreview();
+      let applied = normalized;
+      if (typeof clock.setVisualSettings === 'function') {
+        const result = clock.setVisualSettings(normalized);
+        if (result) applied = normalizeVisualSettings(result);
+      }
+      visualSettings = applied;
+      lastAppliedVisualFilterKey = visualFilterKey(applied);
+      lastVisualRevision =
+        typeof clock.getVisualRevision === 'function'
+          ? clock.getVisualRevision()
+          : lastVisualRevision;
+    } else if (typeof clock.previewVisualSettings === 'function') {
+      const filterKey = visualFilterKey(normalized);
+      visualSettings = normalized;
+      if (filterKey === lastAppliedVisualFilterKey) {
+        cancelPendingVisualPreview();
+        applyVisualPreview(normalized, filterKey);
+      } else {
+        const now = performance.now();
+        if (
+          !pendingVisualPreview &&
+          now - lastVisualFilterPreviewAt >= VISUAL_FILTER_PREVIEW_INTERVAL_MS
+        ) {
+          applyVisualPreview(normalized, filterKey);
+        } else {
+          pendingVisualPreview = normalized;
+          if (!visualPreviewTimer) {
+            const wait = Math.max(
+              0,
+              VISUAL_FILTER_PREVIEW_INTERVAL_MS - (now - lastVisualFilterPreviewAt),
+            );
+            visualPreviewTimer = setTimeout(flushPendingVisualPreview, wait);
+          }
+        }
+      }
+    } else if (typeof clock.setVisualSettings === 'function') {
+      // When persist is false, skip storage; in-memory updates happen below.
+      // Do NOT call clock.setVisualSettings to avoid saving to localStorage.
+      visualSettings = normalized;
+    }
+    if (status) visualStatus = status;
+    updateVisual(true);
+    return visualSettings;
+  }
+
+  function handleVisualFieldInput(input, persist = true) {
+    const path = input.dataset.visualField;
+    if (!path) return;
+    const [groupKey, fieldKey] = path.split('.');
+    const group = VISUAL_SETTINGS_SCHEMA[groupKey];
+    const field = group && group.fields[fieldKey];
+    if (!field) return;
+    const raw = Number(input.value);
+    if (!Number.isFinite(raw)) return;
+    visualStatus = { text: '', error: false };
+    commitVisualSettings(
+      {
+        ...visualSettings,
+        preset: VISUAL_CUSTOM_PRESET,
+        [groupKey]: {
+          ...visualSettings[groupKey],
+          [fieldKey]: raw,
+        },
+      },
+      null,
+      persist,
+    );
+  }
+
+  function handleVisualPreset(presetId) {
+    if (!Object.hasOwn(VISUAL_PRESETS, presetId)) return;
+    const preset = VISUAL_PRESETS[presetId];
+    commitVisualSettings(applyVisualPreset(presetId), {
+      text: `${preset.label} preset applied.`,
+      error: false,
+    });
+  }
+
+  function handleVisualSave() {
+    let saved =
+      typeof clock.saveCustomVisualSettings === 'function'
+        ? clock.saveCustomVisualSettings()
+        : null;
+    if (saved === true) {
+      saved = normalizeVisualSettings({
+        ...visualSettings,
+        preset: VISUAL_CUSTOM_PRESET,
+      });
+    }
+    if (saved) {
+      savedVisualSettings = normalizeVisualSettings(saved);
+      visualStatus = { text: 'Custom configuration saved.', error: false };
+    } else {
+      savedVisualSettings = null;
+      visualStatus = {
+        text: 'Could not save custom configuration.',
+        error: true,
+      };
+    }
+    updateVisual(true);
+  }
+
+  function handleVisualRestore() {
+    const statusText = 'Saved custom configuration restored.';
+    if (typeof clock.restoreSavedVisualSettings !== 'function') {
+      if (savedVisualSettings) {
+        commitVisualSettings(savedVisualSettings, { text: statusText, error: false });
+        return;
+      }
+      visualStatus = {
+        text: 'No saved custom configuration to restore.',
+        error: true,
+      };
+      updateVisual(true);
+      return;
+    }
+    const restored = clock.restoreSavedVisualSettings();
+    if (!restored) {
+      syncSavedVisualState();
+      visualStatus = {
+        text: 'No saved custom configuration to restore.',
+        error: true,
+      };
+      updateVisual(true);
+      return;
+    }
+    visualSettings = normalizeVisualSettings(restored);
+    lastVisualRevision =
+      typeof clock.getVisualRevision === 'function'
+        ? clock.getVisualRevision()
+        : lastVisualRevision;
+    syncSavedVisualState();
+    visualStatus = { text: statusText, error: false };
+    updateVisual(true);
+  }
+
+  function handleVisualReset() {
+    const reset =
+      typeof clock.resetVisualSettings === 'function'
+        ? clock.resetVisualSettings()
+        : normalizeVisualSettings();
+    visualSettings = normalizeVisualSettings(reset);
+    lastVisualRevision =
+      typeof clock.getVisualRevision === 'function'
+        ? clock.getVisualRevision()
+        : lastVisualRevision;
+    visualStatus = { text: 'Original defaults restored.', error: false };
+    updateVisual(true);
   }
 
   function updateMusic(ms, force = false) {
@@ -2891,6 +3389,49 @@ export function createCinematicInterface({
     els.reactiveIntensity.addEventListener('change', onIntensity);
   }
 
+  if (els.visual) {
+    /* One delegated input listener covers all sixteen schema sliders. */
+    els.visual.addEventListener('input', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const input = target.closest('[data-visual-field]');
+      if (!input || !els.visual.contains(input)) return;
+      handleVisualFieldInput(input, false);
+    });
+    /* Slider input applies live without touching storage; release persists. */
+    els.visual.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const input = target.closest('[data-visual-field]');
+      if (!input || !els.visual.contains(input)) return;
+      handleVisualFieldInput(input, true);
+    });
+    for (const button of els.visualPresets) {
+      button.addEventListener('click', () => {
+        handleVisualPreset(button.dataset.visualPreset);
+      });
+      button.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          handleVisualPreset(button.dataset.visualPreset);
+          // Ensure visual revision is updated so pollVisualSettings picks up the change
+          if (typeof clock.getVisualRevision === 'function') {
+            lastVisualRevision = clock.getVisualRevision();
+          }
+        }
+      });
+    }
+    if (els.visualSave) {
+      els.visualSave.addEventListener('click', handleVisualSave);
+    }
+    if (els.visualRestore) {
+      els.visualRestore.addEventListener('click', handleVisualRestore);
+    }
+    if (els.visualReset) {
+      els.visualReset.addEventListener('click', handleVisualReset);
+    }
+  }
+
   if (els.captionsToggle) {
     els.captionsToggle.addEventListener('click', toggleCaptions);
   }
@@ -3039,10 +3580,13 @@ export function createCinematicInterface({
   updateMusic(music ? music.snapshot() : null, true);
   applyReducedMotion(reduceMotion);
   updateReactive(true);
+  syncSavedVisualState();
+  adoptVisualFromClock(true);
   updateFullscreenButton();
   setPanelOpen(false);
 
   const tick = () => {
+    pollVisualSettings();
     sync();
     window.requestAnimationFrame(tick);
   };
@@ -3055,5 +3599,6 @@ export function createCinematicInterface({
     restore: () => setConcealed(false),
     getAudioReactiveSettings: () => reactiveSettings,
     setAudioReactiveSettings: (patch) => setReactiveSettings(patch),
+    getVisualSettings: () => normalizeVisualSettings(visualSettings),
   };
 }

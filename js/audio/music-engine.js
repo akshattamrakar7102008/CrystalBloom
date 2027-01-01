@@ -1,4 +1,4 @@
-import { LOOP } from '../scene/loop-timeline.js?v=13';
+import { LOOP } from '../scene/loop-timeline.js?v=15';
 import { SOUNDTRACKS } from './soundtracks.js?v=14';
 import {
   analysisQualityConfig,
@@ -17,7 +17,7 @@ import {
   resolveArrangement,
   segmentDrift,
   validateSegment,
-} from './playback-plan.js?v=18';
+} from './playback-plan.js?v=20';
 
 /*
  * M10 Stage 3 + Stage 4 + Stage 5 — local soundtrack engine.

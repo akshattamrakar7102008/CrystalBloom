@@ -1,5 +1,10 @@
 import { clamp } from '../core/random.js?v=9';
-import { COLORS, mixColor, rgba } from './palette.js?v=9';
+import { COLORS, mixColor, rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const TAU = Math.PI * 2;
 const RAY_W = 44;
@@ -213,6 +218,41 @@ export function createAurora() {
   let bufferW = 0;
   let bufferH = 0;
 
+  /* M12-A: the static sky wash is pre-filtered once per preset change. The
+     dynamic ribbon buffer keeps per-operation filtering in draw() because its
+     pixels are repainted every frame. */
+  let skyWashBaked = skyWash;
+  let skyWashTarget = null;
+  let skyWashFilter = null;
+
+  function ensureSkyWashBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === skyWashFilter) return;
+    skyWashFilter = filter;
+    if (!filter) {
+      skyWashBaked = skyWash;
+      return;
+    }
+    skyWashTarget = bakeCanvasFilterInto(skyWashTarget, skyWash, filter);
+    skyWashBaked = skyWashTarget;
+  }
+  /* M11-B: derived visual settings; all values are neutral at 1. */
+  const visual = { shimmer: 1, bloom: 1, density: 1 };
+
+  function setVisualParams(params) {
+    const nextShimmer = params.effects.shimmer;
+    const nextBloom = params.effects.bloom;
+    const nextDensity = params.environment.atmosphereDensity;
+    const changed =
+      nextShimmer !== visual.shimmer ||
+      nextBloom !== visual.bloom ||
+      nextDensity !== visual.density;
+    visual.shimmer = nextShimmer;
+    visual.bloom = nextBloom;
+    visual.density = nextDensity;
+    return changed;
+  }
+
   function resize(nextWidth, nextHeight) {
     width = nextWidth;
     height = nextHeight;
@@ -229,15 +269,19 @@ export function createAurora() {
   /** Screen-space aurora glow that softly replaces the old cosmic backdrop tint. */
   function drawSky(ctx, alpha, reactive = null) {
     if (!buffer || alpha <= 0.001) return;
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureSkyWashBaked();
     const rOn = Boolean(reactive && reactive.active);
     const lift = rOn
       ? 1 + 0.23 * reactive.intensity + 0.14 * reactive.bass + 0.07 * reactive.mid
       : 1;
+    const glowLift = 1 + (visual.bloom - 1) * 0.65;
     ctx.save();
+    if (baking) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(alpha * lift, 0, 1);
+    ctx.globalAlpha = clamp(alpha * lift * glowLift * visual.density, 0, 1);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(skyWash, 0, 0, width, height);
+    ctx.drawImage(baking ? skyWashBaked : skyWash, 0, 0, width, height);
     ctx.restore();
   }
 
@@ -255,8 +299,11 @@ export function createAurora() {
        stay continuous because the analysis values are already smoothed. */
     const flow = time + rBass * 0.27 + rMid * 0.16 + rPulse * 0.135;
     const swell = 1 + 0.15 * rBass + 0.08 * rPulse;
-    const lift = 1 + 0.34 * rIntensity + 0.2 * rMid + 0.14 * rBass;
-    const shimmer = 1 + 0.16 * rHigh;
+    const lift =
+      (1 + 0.34 * rIntensity + 0.2 * rMid + 0.14 * rBass) *
+      (1 + (visual.bloom - 1) * 0.65);
+    const shimmer = visual.shimmer * (1 + 0.16 * rHigh);
+    const shimmerAmp = visual.shimmer;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -299,10 +346,10 @@ export function createAurora() {
 
         const rays =
           0.56 +
-          0.23 * Math.sin(u * spec.rays * TAU + time * spec.raySpeed + spec.seed) +
-          0.16 * Math.sin(u * spec.rays * 2.37 * TAU - time * spec.raySpeed * 0.71 + spec.seed * 2.1) +
-          0.05 * Math.sin(u * 31.3 + spec.seed * 4.7) +
-          0.052 * rHigh * Math.sin(u * spec.rays * 3.3 * TAU + time * 1.9 + spec.seed * 1.9);
+          0.23 * shimmerAmp * Math.sin(u * spec.rays * TAU + time * spec.raySpeed + spec.seed) +
+          0.16 * shimmerAmp * Math.sin(u * spec.rays * 2.37 * TAU - time * spec.raySpeed * 0.71 + spec.seed * 2.1) +
+          0.05 * shimmerAmp * Math.sin(u * 31.3 + spec.seed * 4.7) +
+          0.052 * rHigh * shimmerAmp * Math.sin(u * spec.rays * 3.3 * TAU + time * 1.9 + spec.seed * 1.9);
         const flicker =
           0.7 +
           0.3 * Math.sin(u * spec.rays * 0.34 * TAU + time * (0.19 + 0.05 * shimmer) + spec.seed * 1.3);
@@ -321,10 +368,11 @@ export function createAurora() {
     paintRibbons(bufferCtx, time, reactive);
     const rOn = Boolean(reactive && reactive.active);
     const lift = rOn ? 1 + 0.23 * reactive.intensity + 0.115 * reactive.mid : 1;
+    const glowLift = 1 + (visual.bloom - 1) * 0.65;
 
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(alpha * lift, 0, 1);
+    ctx.globalAlpha = clamp(alpha * lift * glowLift, 0, 1);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
 
@@ -339,5 +387,5 @@ export function createAurora() {
     ctx.restore();
   }
 
-  return { resize, drawSky, draw };
+  return { resize, setVisualParams, drawSky, draw };
 }

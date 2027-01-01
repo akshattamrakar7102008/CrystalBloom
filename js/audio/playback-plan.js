@@ -1,4 +1,4 @@
-import { LOOP } from '../scene/loop-timeline.js?v=13';
+import { LOOP } from '../scene/loop-timeline.js?v=15';
 
 /*
  * M10 Stage 4 — pure playback-arrangement foundations.

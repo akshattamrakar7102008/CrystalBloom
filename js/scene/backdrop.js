@@ -1,6 +1,11 @@
 import { clamp, createRng, gaussian } from '../core/random.js?v=9';
 import { CLOUDS, samplePoint } from './field.js?v=10';
-import { COLORS, rgba } from './palette.js?v=9';
+import { COLORS, rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const TAU = Math.PI * 2;
 const BACKDROP_SEED = 0x0c0ff33;
@@ -146,6 +151,32 @@ export function createBackdrop() {
   let width = 0;
   let height = 0;
 
+  /* M12-A: the two static sheets are pre-filtered once per preset change so
+     the animation loop blits them without a per-operation canvas filter.
+     Colour filters never touch alpha, so the baked blit is pixel-identical. */
+  let farBaked = null;
+  let starBaked = null;
+  let farBakedTarget = null;
+  let starBakedTarget = null;
+  let bakedFilter = null;
+  let bakedSource = null;
+
+  function ensureBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === bakedFilter && bakedSource === farLayer) return;
+    bakedFilter = filter;
+    bakedSource = farLayer;
+    if (!filter) {
+      farBaked = farLayer;
+      starBaked = starLayer;
+      return;
+    }
+    farBakedTarget = bakeCanvasFilterInto(farBakedTarget, farLayer, filter);
+    starBakedTarget = bakeCanvasFilterInto(starBakedTarget, starLayer, filter);
+    farBaked = farBakedTarget;
+    starBaked = starBakedTarget;
+  }
+
   function resize(nextWidth, nextHeight, dpr, quality) {
     width = nextWidth;
     height = nextHeight;
@@ -193,7 +224,12 @@ export function createBackdrop() {
   function draw(ctx, time, pointerX, pointerY, alpha = 1) {
     if (!farLayer || !starLayer || alpha <= 0.001) return;
 
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureBaked();
+
     ctx.save();
+    /* Baked sheets already carry the preset grade; skip the per-op filter. */
+    if (baking) ctx.filter = 'none';
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
@@ -201,7 +237,7 @@ export function createBackdrop() {
     /* Far nebula and baked clouds: slow breathing drift, barely answers the cursor. */
     blit(
       ctx,
-      farLayer,
+      baking ? farBaked : farLayer,
       1.06,
       Math.sin(time * 0.045) * 4 + pointerX * 7,
       Math.cos(time * 0.037) * 3 + pointerY * 5,
@@ -210,7 +246,7 @@ export function createBackdrop() {
     /* Mid-distance baked star dust: noticeably stronger parallax than the nebula. */
     blit(
       ctx,
-      starLayer,
+      baking ? starBaked : starLayer,
       1.06,
       Math.sin(time * 0.031 + 1.2) * 3.2 + pointerX * 15,
       Math.cos(time * 0.027 + 0.5) * 2.4 + pointerY * 11,

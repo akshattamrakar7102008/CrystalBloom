@@ -1,9 +1,21 @@
 import { createLoop } from './core/loop.js?v=10';
 import { clamp } from './core/random.js?v=9';
-import { createCosmicScene } from './scene/cosmic-scene.js?v=15';
-import { createLoopTimeline } from './scene/loop-timeline.js?v=13';
-import { createCinematicInterface } from './ui/controls.js?v=21';
-import { createMusicEngine } from './audio/music-engine.js?v=19';
+import { createCosmicScene } from './scene/cosmic-scene.js?v=17';
+import { createLoopTimeline } from './scene/loop-timeline.js?v=15';
+import { createCinematicInterface } from './ui/controls.js?v=27';
+import { createMusicEngine } from './audio/music-engine.js?v=21';
+import {
+  VISUAL_CUSTOM_PRESET,
+  loadSavedVisualSettings,
+  loadVisualSettings,
+  normalizeVisualSettings,
+  resetVisualSettings as clearStoredVisualSettings,
+  saveCustomVisualSettings as persistCustomVisualSettings,
+  saveVisualSettings,
+} from './scene/visual-settings.js?v=4';
+
+/* M11-A visual customization foundation: pure settings, presets and storage. */
+export * from './scene/visual-settings.js?v=4';
 
 /* Clock, quality and local-music controls for the M10 interface stages. */
 export let controls = null;
@@ -17,10 +29,44 @@ function bootstrap() {
   const scene = createCosmicScene(canvas);
   if (!scene) return;
 
+  /* M11-B: visual customization is persisted independently of audio reactivity
+     and applied through the scene's centralized derived render params. */
+  const rootStyle = document.documentElement.style;
+  let visualSettings = loadVisualSettings();
+  let visualSettingsApplied = false;
+  let visualRevision = 0;
+
+  function sameVisualSettings(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function applyVisualCss(params) {
+    const { vignette, grain } = params.effects;
+    if (vignette === 1) rootStyle.removeProperty('--cb-vignette');
+    else rootStyle.setProperty('--cb-vignette', String(vignette));
+    if (grain === 1) rootStyle.removeProperty('--cb-grain');
+    else rootStyle.setProperty('--cb-grain', String(grain));
+  }
+
+  function applyVisualSettings(settings, persist = false) {
+    const normalized = normalizeVisualSettings(settings);
+    const unchanged = visualSettingsApplied && sameVisualSettings(visualSettings, normalized);
+    if (!unchanged) {
+      visualSettings = normalized;
+      visualSettingsApplied = true;
+      visualRevision += 1;
+      const params = scene.setVisualSettings(normalized);
+      applyVisualCss(params);
+    }
+    if (persist) saveVisualSettings(undefined, normalized);
+    return visualSettings;
+  }
+
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reduceMotion = motionPreference.matches;
   const timeline = createLoopTimeline();
-  let resizeQueued = false;
+  let resizeTimer = 0;
+  let resizeFrame = 0;
   let touchActive = false;
   let interfaceApi = null;
 
@@ -109,25 +155,96 @@ function bootstrap() {
     snapshot() {
       return timeline.snapshot();
     },
+
+    getVisualSettings() {
+      return normalizeVisualSettings(visualSettings);
+    },
+
+    setVisualSettings(settings) {
+      const before = visualRevision;
+      const applied = applyVisualSettings(settings, true);
+      if (visualRevision !== before && !loop.isRunning()) drawStill();
+      return applied;
+    },
+
+    previewVisualSettings(settings) {
+      const before = visualRevision;
+      const applied = applyVisualSettings(settings, false);
+      if (visualRevision !== before && !loop.isRunning()) drawStill();
+      return applied;
+    },
+
+    resetVisualSettings() {
+      const before = visualRevision;
+      const applied = applyVisualSettings(clearStoredVisualSettings(), false);
+      if (visualRevision !== before && !loop.isRunning()) drawStill();
+      return applied;
+    },
+
+    getVisualRenderParams() {
+      return scene.getVisualRenderParams();
+    },
+
+    getVisualRevision() {
+      return visualRevision;
+    },
+
+    getSavedVisualSettings() {
+      return loadSavedVisualSettings();
+    },
+
+    saveCustomVisualSettings() {
+      const snapshot = normalizeVisualSettings({
+        ...normalizeVisualSettings(visualSettings),
+        preset: VISUAL_CUSTOM_PRESET,
+      });
+      return persistCustomVisualSettings(undefined, snapshot) ? snapshot : null;
+    },
+
+    restoreSavedVisualSettings() {
+      const saved = loadSavedVisualSettings();
+      if (!saved) return null;
+      return applyVisualSettings(saved, true);
+    },
   };
 
-  function handleResize() {
-    if (resizeQueued) return;
-    resizeQueued = true;
+  /* M12-B: coalesce continuous resize/orientation bursts (window drags, mobile
+     browser chrome, rotation) into one settled rebuild. The canvas keeps its
+     previous CSS-scaled frame until the viewport stops changing, avoiding a
+     full multi-layer bake on every intermediate size. */
+  const RESIZE_SETTLE_MS = 80;
 
-    requestAnimationFrame(() => {
-      resizeQueued = false;
-      if (scene.resize()) {
-        syncAudioAnalysisQuality();
-        drawStill();
-      }
-    });
+  function applyResize() {
+    resizeFrame = 0;
+    if (scene.resize()) {
+      syncAudioAnalysisQuality();
+      /* While the animation loop runs it renders the new size on the next
+         frame; only paused / reduced-motion views need the immediate still. */
+      if (!loop.isRunning()) drawStill();
+    }
+  }
+
+  function handleResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    if (resizeFrame) {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0;
+    }
+    resizeTimer = setTimeout(() => {
+      resizeTimer = 0;
+      resizeFrame = requestAnimationFrame(applyResize);
+    }, RESIZE_SETTLE_MS);
+  }
+
+  function clientPointToScene(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ny = ((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+    return [nx, ny];
   }
 
   function pointerToScene(event) {
-    const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-    const ny = (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-    return [nx, ny];
+    return clientPointToScene(event.clientX, event.clientY);
   }
 
   function isInterfaceTarget(target) {
@@ -192,6 +309,7 @@ function bootstrap() {
   window.addEventListener(
     'pointermove',
     (event) => {
+      if (event.isPrimary === false) return;
       if (isInterfaceTarget(event.target)) {
         releasePointer();
         return;
@@ -207,6 +325,7 @@ function bootstrap() {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      if (event.isPrimary === false) return;
       if (isInterfaceTarget(event.target)) {
         releasePointer();
         return;
@@ -220,6 +339,7 @@ function bootstrap() {
   );
 
   const handlePointerEnd = (event) => {
+    if (event.pointerType === 'touch' && event.isPrimary === false) return;
     if (event.pointerType === 'touch') releasePointer();
   };
   window.addEventListener('pointerup', handlePointerEnd, { passive: true });
@@ -229,8 +349,7 @@ function bootstrap() {
   const touchFromEvent = (event) => {
     const touch = event.touches && event.touches[0];
     if (!touch) return;
-    const nx = (touch.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-    const ny = (touch.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+    const [nx, ny] = clientPointToScene(touch.clientX, touch.clientY);
     scene.setPointer(nx, ny, true);
   };
 
@@ -271,6 +390,7 @@ function bootstrap() {
   /* ------------------------------------------------------------------ *
    *  Lifecycle
    * ------------------------------------------------------------------ */
+  applyVisualSettings(visualSettings, false);
   scene.resize();
   drawStill();
   document.documentElement.classList.add('is-ready');
@@ -300,14 +420,20 @@ function bootstrap() {
     observer.observe(stage);
   }
   window.addEventListener('resize', handleResize, { passive: true });
+  window.addEventListener('orientationchange', handleResize, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       loop.stop();
-    } else if (reduceMotion || timeline.snapshot().paused) {
-      drawStill();
     } else {
-      loop.start();
+      /* Returning to a visible tab may have skipped a rotation/resize; apply
+         it immediately before drawing the still or resuming the loop. */
+      if (scene.resize()) syncAudioAnalysisQuality();
+      if (reduceMotion || timeline.snapshot().paused) {
+        drawStill();
+      } else {
+        loop.start();
+      }
     }
   });
 

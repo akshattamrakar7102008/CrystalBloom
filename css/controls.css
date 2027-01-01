@@ -9,7 +9,10 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding:
+    0 max(20px, env(safe-area-inset-right, 0px))
+    calc(20px + env(safe-area-inset-bottom, 0px))
+    max(20px, env(safe-area-inset-left, 0px));
   color: var(--ice-100);
   pointer-events: none;
 }
@@ -94,7 +97,7 @@
 
 .cinema-time--total {
   text-align: right;
-  color: rgba(190, 225, 255, 0.4);
+  color: rgba(190, 225, 255, 0.68);
 }
 
 .cinema-timeline__track {
@@ -229,7 +232,7 @@
   left: 0;
   max-width: calc(50% - 110px);
   overflow: hidden;
-  color: rgba(190, 225, 255, 0.5);
+  color: rgba(190, 225, 255, 0.68);
   font-size: 0.66rem;
   letter-spacing: 0.14em;
   text-overflow: ellipsis;
@@ -406,7 +409,7 @@
 
 .cinema-panel__label {
   margin: 0 0 8px;
-  color: rgba(169, 220, 255, 0.56);
+  color: rgba(169, 220, 255, 0.68);
   font-size: 0.62rem;
   font-weight: 600;
   letter-spacing: 0.16em;
@@ -452,7 +455,7 @@
 }
 
 .cinema-scene__num {
-  color: rgba(169, 220, 255, 0.45);
+  color: rgba(169, 220, 255, 0.68);
   font-size: 0.56rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
@@ -464,7 +467,7 @@
 }
 
 .cinema-scene__time {
-  color: rgba(169, 220, 255, 0.4);
+  color: rgba(169, 220, 255, 0.68);
   font-size: 0.59rem;
   font-variant-numeric: tabular-nums;
 }
@@ -736,7 +739,7 @@
 
 .cinema-music__hint {
   margin: 0;
-  color: rgba(200, 230, 255, 0.56);
+  color: rgba(200, 230, 255, 0.68);
   font-size: 0.71rem;
   line-height: 1.45;
 }
@@ -772,7 +775,7 @@
 }
 
 .cinema-music__subnote {
-  color: rgba(200, 232, 255, 0.5);
+  color: rgba(200, 232, 255, 0.68);
   font-size: 0.6rem;
   letter-spacing: 0.03em;
 }
@@ -832,7 +835,7 @@
 }
 
 .cinema-soundtrack__num {
-  color: rgba(190, 225, 255, 0.52);
+  color: rgba(190, 225, 255, 0.68);
   font-size: 0.58rem;
   letter-spacing: 0.14em;
   font-variant-numeric: tabular-nums;
@@ -872,7 +875,7 @@
 
 .cinema-soundtrack__meta {
   margin-top: auto;
-  color: rgba(190, 225, 255, 0.5);
+  color: rgba(190, 225, 255, 0.68);
   font-size: 0.58rem;
   letter-spacing: 0.03em;
 }
@@ -1205,7 +1208,7 @@
 
 .cinema-music__arrangement-desc {
   margin: 0;
-  color: rgba(200, 232, 255, 0.6);
+  color: rgba(200, 232, 255, 0.68);
   font-size: 0.67rem;
   line-height: 1.45;
 }
@@ -1250,7 +1253,7 @@
 }
 
 .cinema-music__segment-ignored {
-  color: rgba(200, 232, 255, 0.5);
+  color: rgba(200, 232, 255, 0.68);
   font-size: 0.6rem;
   letter-spacing: 0.02em;
 }
@@ -1259,7 +1262,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  color: rgba(200, 232, 255, 0.55);
+  color: rgba(200, 232, 255, 0.68);
   font-size: 0.62rem;
   letter-spacing: 0.02em;
 }
@@ -1317,7 +1320,7 @@
 }
 
 .cinema-music__segment-control-label {
-  color: rgba(200, 232, 255, 0.58);
+  color: rgba(200, 232, 255, 0.68);
   font-size: 0.6rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1546,7 +1549,7 @@
 
 .cinema-music__lyrics-hint {
   margin: 0;
-  color: rgba(190, 225, 255, 0.5);
+  color: rgba(190, 225, 255, 0.68);
   font-size: 0.6rem;
   line-height: 1.45;
 }
@@ -1587,7 +1590,7 @@
 }
 
 .cinema-lyric-line__num {
-  color: rgba(169, 220, 255, 0.45);
+  color: rgba(169, 220, 255, 0.68);
   font-size: 0.55rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
@@ -1624,7 +1627,7 @@
 }
 
 .cinema-lyric-line__time::placeholder {
-  color: rgba(190, 225, 255, 0.36);
+  color: rgba(190, 225, 255, 0.68);
 }
 
 .cinema-lyric-line__time:focus-visible {
@@ -1682,7 +1685,8 @@
   grid-template-columns: repeat(2, minmax(0, var(--caption-col)));
   align-items: start;
   justify-content: space-between;
-  padding: 0 var(--caption-edge);
+  padding-left: max(var(--caption-edge), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--caption-edge), env(safe-area-inset-right, 0px));
   color: var(--ice-100);
   text-align: initial;
   pointer-events: none;
@@ -1825,7 +1829,7 @@
 
 .cinema-captions__line--prev,
 .cinema-captions__line--next {
-  color: rgba(210, 232, 255, 0.58);
+  color: rgba(210, 232, 255, 0.68);
   font-size: clamp(0.7rem, 1.05vw, 0.84rem);
   line-height: 1.45;
   text-shadow:
@@ -2094,7 +2098,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 0 12px;
+    padding-top: 0;
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-bottom: 0;
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
     text-align: center;
     transform: none;
   }
@@ -2205,7 +2212,8 @@
 @media (max-width: 360px) {
   .cinema-captions {
     top: calc(clamp(8px, 1.4vh, 16px) + env(safe-area-inset-top, 0px));
-    padding: 0 8px;
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
   }
 
   .cinema-captions__kind {
@@ -2285,7 +2293,7 @@
   border-radius: 50%;
   background: rgba(3, 9, 24, 0.34);
   color: rgba(214, 238, 255, 0.75);
-  opacity: 0.55;
+  opacity: 0.85;
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
@@ -2331,7 +2339,9 @@
 
 @media (max-width: 680px) {
   .cinema {
-    padding: 0 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-right: max(10px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(10px, env(safe-area-inset-left, 0px));
   }
 
   .cinema__main {
@@ -2609,17 +2619,25 @@
 }
 
 @media (max-height: 560px) {
+  .cinema {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cinema__main {
+    gap: 6px;
+  }
+
   .cinema-panel {
     max-height: 54dvh;
   }
 
   .cinema-dock {
-    padding-top: 8px;
-    padding-bottom: 6px;
+    padding-top: 6px;
+    padding-bottom: 5px;
   }
 
   .cinema-dock__row {
-    margin-top: 2px;
+    margin-top: 0;
   }
 }
 
@@ -2858,5 +2876,427 @@
 
   .cinema-reactive__intensity .cinema-reactive__sublabel {
     flex: 1 1 100%;
+  }
+}
+
+/* ---- Visual settings (M11-C) --------------------------------------------- */
+
+.cinema-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 205, 255, 0.12);
+}
+
+.cinema-visual__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.cinema-visual__head .cinema-panel__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.cinema-visual__head .cinema-panel__label svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: rgba(169, 220, 255, 0.7);
+}
+
+.cinema-visual__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid rgba(148, 205, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(148, 205, 255, 0.07);
+  color: rgba(224, 244, 255, 0.86);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cinema-visual__badge::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(169, 220, 255, 0.55);
+  content: "";
+}
+
+.cinema-visual.is-custom .cinema-visual__badge {
+  border-color: rgba(255, 222, 184, 0.32);
+  background: rgba(255, 208, 160, 0.09);
+  color: #ffe9d2;
+}
+
+.cinema-visual.is-custom .cinema-visual__badge::before {
+  background: rgba(255, 208, 160, 0.85);
+  box-shadow: 0 0 9px rgba(255, 208, 160, 0.55);
+}
+
+.cinema-visual__description {
+  margin: 0;
+  color: rgba(205, 233, 255, 0.72);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.cinema-visual__presets {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cinema-visual__sublabel {
+  color: rgba(200, 232, 255, 0.62);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.cinema-visual__preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cinema-visual__preset {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(148, 205, 255, 0.13);
+  border-radius: 12px;
+  background: rgba(148, 205, 255, 0.045);
+  color: rgba(214, 238, 255, 0.76);
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.cinema-visual__preset:hover:not(:disabled) {
+  border-color: rgba(169, 220, 255, 0.26);
+  background: rgba(148, 205, 255, 0.09);
+  color: #f4fbff;
+}
+
+.cinema-visual__preset[aria-pressed="true"] {
+  border-color: rgba(169, 220, 255, 0.48);
+  background: linear-gradient(135deg, rgba(110, 179, 255, 0.22), rgba(169, 220, 255, 0.08));
+  color: #f5fbff;
+  box-shadow:
+    inset 0 0 0 1px rgba(231, 245, 255, 0.06),
+    0 0 20px rgba(110, 179, 255, 0.12);
+}
+
+.cinema-visual__preset-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(169, 220, 255, 0.3);
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.cinema-visual__preset[aria-pressed="true"] .cinema-visual__preset-dot {
+  background: #d6efff;
+  box-shadow: 0 0 10px rgba(169, 220, 255, 0.85);
+}
+
+.cinema-visual__groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+.cinema-visual__group {
+  min-width: 0;
+  border: 1px solid rgba(148, 205, 255, 0.11);
+  border-radius: 12px;
+  background: rgba(148, 205, 255, 0.035);
+}
+
+.cinema-visual__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  color: rgba(224, 244, 255, 0.84);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cinema-visual__summary::-webkit-details-marker {
+  display: none;
+}
+
+.cinema-visual__summary::marker {
+  content: "";
+}
+
+.cinema-visual__summary::after {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.7;
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease-out-cinematic);
+  content: "";
+}
+
+.cinema-visual__group[open] > .cinema-visual__summary::after {
+  transform: rotate(-135deg);
+}
+
+.cinema-visual__summary:focus-visible {
+  outline: 2px solid rgba(231, 245, 255, 0.92);
+  outline-offset: -2px;
+}
+
+.cinema-visual__fields {
+  display: grid;
+  gap: 9px;
+  padding: 2px 11px 11px;
+}
+
+.cinema-visual__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cinema-visual__field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cinema-visual__field-label {
+  color: rgba(214, 238, 255, 0.78);
+  font-size: 0.66rem;
+  line-height: 1.3;
+}
+
+.cinema-visual__value {
+  flex: none;
+  color: rgba(200, 232, 255, 0.74);
+  font-size: 0.63rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cinema-visual__range {
+  flex: none;
+  width: 100%;
+  height: 30px;
+}
+
+.cinema-visual__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cinema-visual__actions .cinema-chip {
+  flex: 1 1 auto;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 0.66rem;
+}
+
+.cinema-visual__status {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(148, 205, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(148, 205, 255, 0.06);
+  color: rgba(224, 244, 255, 0.86);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.cinema-visual__status[hidden] {
+  display: none;
+}
+
+.cinema-visual__status.is-error {
+  border-color: rgba(255, 208, 160, 0.28);
+  background: rgba(255, 208, 160, 0.07);
+  color: rgba(255, 226, 198, 0.92);
+}
+
+.cinema-visual .cinema-chip:disabled {
+  opacity: 0.42;
+}
+
+.cinema.is-reduced-motion .cinema-visual *,
+.cinema.is-reduced-motion .cinema-visual *::before,
+.cinema.is-reduced-motion .cinema-visual *::after {
+  transition: none !important;
+}
+
+@media (max-width: 680px) {
+  .cinema-visual {
+    gap: 9px;
+    padding-top: 12px;
+  }
+
+  .cinema-visual__preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cinema-visual__preset {
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 0.7rem;
+  }
+
+  .cinema-visual__groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cinema-visual__summary {
+    min-height: 44px;
+  }
+
+  .cinema-visual__range {
+    height: 44px;
+  }
+
+  .cinema-visual__actions {
+    flex-direction: column;
+  }
+
+  .cinema-visual__actions .cinema-chip {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.7rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .cinema-visual__head .cinema-panel__label {
+    font-size: 0.6rem;
+  }
+
+  .cinema-visual__preset {
+    padding: 0 8px;
+    font-size: 0.66rem;
+  }
+
+  .cinema-visual__fields {
+    padding: 2px 9px 9px;
+  }
+}
+
+/* ---- M12-B responsive, touch and safe-area refinements ------------------- */
+
+/* Horizontal sliders inside the scrollable panel keep vertical panning alive
+   so a touch that starts on a slider track can still scroll the panel. */
+.cinema-timeline__range,
+.cinema-music__range {
+  touch-action: pan-y;
+}
+
+@media (pointer: coarse) {
+  .cinema-speed,
+  .cinema-chip,
+  .cinema-scene,
+  .cinema-visual__preset,
+  .cinema-visual__summary,
+  .cinema-reactive__toggle,
+  .cinema-music__select,
+  .cinema-lyric-line__time,
+  .cinema-lyric-line__btn {
+    min-height: 44px;
+  }
+
+  /* 16px form text avoids iOS Safari's focus zoom without changing buttons. */
+  .cinema-music__select,
+  .cinema-lyric-line__time {
+    font-size: 16px;
+  }
+
+  .cinema-music__range {
+    height: 44px;
+  }
+
+  .cinema-music__range::-webkit-slider-thumb {
+    width: 17px;
+    height: 17px;
+    margin-top: -7px;
+  }
+
+  .cinema-music__range::-moz-range-thumb {
+    width: 17px;
+    height: 17px;
+  }
+
+  .cinema-timeline__track,
+  .cinema-timeline__range {
+    height: 44px;
+  }
+
+  .cinema-timeline__range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+  }
+
+  .cinema-timeline__range::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+@media (max-width: 680px) and (pointer: coarse) {
+  .cinema-dock {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+
+  .cinema-dock__row {
+    margin-top: 0;
   }
 }

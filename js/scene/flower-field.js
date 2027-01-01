@@ -1,7 +1,14 @@
 import { clamp, createNoise1D, createRng, fbm1D } from '../core/random.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=14';
-import { mixColor, rgba } from './palette.js?v=9';
-import { flareSprite, glowSprite } from './sprites.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=18';
+import { mixColor, rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilter,
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  gradeRgba,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
+import { flareSprite, glowSprite } from './sprites.js?v=12';
 
 const TAU = Math.PI * 2;
 const SPRITE_SIZE = 288;
@@ -64,6 +71,33 @@ for (const name of Object.keys(TINT_SPECS)) {
   });
 }
 Object.freeze(TINTS);
+
+/* M12-A: JS-graded stem/leaf colours for the active bloom filter. Keeps the
+   procedural strokes off the GPU per-operation filter path. One generation is
+   cached so dragging a hue slider cannot grow the table. */
+let gradedTintFilter = null;
+let gradedTints = null;
+
+function gradedTintFor(name, filter) {
+  if (filter !== gradedTintFilter) {
+    gradedTintFilter = filter;
+    gradedTints = Object.create(null);
+  }
+  let tint = gradedTints[name];
+  if (!tint) {
+    const spec = TINT_SPECS[name];
+    tint = Object.freeze({
+      ...TINTS[name],
+      stemCore: gradeRgba(filter, mixColor(spec.mid, spec.edge, 0.35), 0.74),
+      stemGlow: gradeRgba(filter, spec.mid, 0.2),
+      leafFill: gradeRgba(filter, mixColor([18, 52, 94], spec.mid, 0.26), 0.8),
+      leafEdge: gradeRgba(filter, mixColor(spec.mid, spec.edge, 0.3), 0.44),
+      leafVein: gradeRgba(filter, spec.edge, 0.32),
+    });
+    gradedTints[name] = tint;
+  }
+  return tint;
+}
 
 const BACK_WEIGHTS = [
   ['ice', 0.24],
@@ -171,11 +205,12 @@ function paintPetal(ctx, L, W, tint, alpha) {
 
 const blossomCache = new Map();
 
-function blossomSprite(variant, tintName) {
-  const key = `${variant}:${tintName}`;
-  let sprite = blossomCache.get(key);
-  if (sprite) return sprite;
+/* M12-A: one generation of pre-filtered blossom variants, evicted when the
+   preset grade changes so slider dragging cannot grow the cache. */
+let blossomVariantFilter = '';
+let blossomVariantKeys = [];
 
+function buildBlossom(variant, tintName) {
   const spec = BLOSSOM_VARIANTS[variant];
   const tint = TINTS[tintName];
   const canvas = document.createElement('canvas');
@@ -255,8 +290,30 @@ function blossomSprite(variant, tintName) {
   }
   ctx.restore();
 
-  blossomCache.set(key, canvas);
   return canvas;
+}
+
+function blossomSprite(variant, tintName, filter = '') {
+  const key = `${variant}:${tintName}`;
+  let sprite = blossomCache.get(key);
+  if (!sprite) {
+    sprite = buildBlossom(variant, tintName);
+    blossomCache.set(key, sprite);
+  }
+  if (!filter) return sprite;
+  if (filter !== blossomVariantFilter) {
+    for (const variantKey of blossomVariantKeys) blossomCache.delete(variantKey);
+    blossomVariantKeys = [];
+    blossomVariantFilter = filter;
+  }
+  const variantKey = `${key}|${filter}`;
+  let baked = blossomCache.get(variantKey);
+  if (!baked) {
+    baked = bakeCanvasFilter(sprite, filter);
+    blossomCache.set(variantKey, baked);
+    blossomVariantKeys.push(variantKey);
+  }
+  return baked;
 }
 
 /* ------------------------------------------------------------------ */
@@ -438,6 +495,10 @@ function createFlower(rng, options) {
       phase: rng() * TAU,
       sprite: blossomSprite(sideVariant, sideTintName),
       glow: glowSprite(sideTint.glow),
+      /* M12-A: identity for draw-time baked-variant resolution. */
+      spriteVariant: sideVariant,
+      tintName: sideTintName,
+      glowTint: sideTint.glow,
     };
   }
 
@@ -460,13 +521,15 @@ function createFlower(rng, options) {
   if (!back) {
     const count = blosSize > 92 ? 2 : 1;
     for (let i = 0; i < count; i += 1) {
+      const sparkTint = SPARK_TINTS[Math.floor(rng() * SPARK_TINTS.length)];
       sparkles.push({
         orbit: blosSize * (0.62 + rng() * 0.28),
         speed: (rng() < 0.5 ? -1 : 1) * (0.22 + rng() * 0.3),
         phase: rng() * TAU,
         twinkleSpeed: 0.9 + rng() * 1.3,
         size: (10 + rng() * 12) * (blosSize > 92 ? 1.15 : 0.9),
-        sprite: flareSprite(SPARK_TINTS[Math.floor(rng() * SPARK_TINTS.length)]),
+        sprite: flareSprite(sparkTint),
+        sparkTint,
       });
     }
   }
@@ -483,6 +546,10 @@ function createFlower(rng, options) {
     tint,
     sprite: blossomSprite(variant, tintName),
     glow: glowSprite(tint.glow),
+    /* M12-A: identity for draw-time baked-variant resolution. */
+    spriteVariant: variant,
+    tintName,
+    glowTint: tint.glow,
     blosSize,
     glowSize: blosSize * (2.05 + rng() * 0.3),
     glowAlpha: (back ? 0.3 : 0.42) + rng() * 0.18,
@@ -610,14 +677,33 @@ function buildFrontFlowers(width, height) {
 /*  Drawing                                                           */
 /* ------------------------------------------------------------------ */
 
-function drawBlossom(ctx, x, y, rot, size, sprite, glow, glowAlpha, glowSize, baseAlpha, pulse, boost) {
+function drawBlossom(
+  ctx,
+  x,
+  y,
+  rot,
+  size,
+  sprite,
+  glow,
+  glowAlpha,
+  glowSize,
+  baseAlpha,
+  pulse,
+  boost,
+  glowMul = 1,
+) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
 
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = clamp(baseAlpha * glowAlpha * pulse * (1 + boost * 1.15), 0, 1);
-  ctx.drawImage(glow, -glowSize * 0.5, -glowSize * 0.5, glowSize, glowSize);
+  ctx.globalAlpha = clamp(
+    baseAlpha * glowAlpha * pulse * (1 + boost * 1.15) * glowMul,
+    0,
+    1,
+  );
+  const litGlowSize = glowSize * (1 + (glowMul - 1) * 0.5);
+  ctx.drawImage(glow, -litGlowSize * 0.5, -litGlowSize * 0.5, litGlowSize, litGlowSize);
 
   ctx.globalCompositeOperation = 'source-over';
   const scale = 1 + boost * 0.03;
@@ -627,7 +713,7 @@ function drawBlossom(ctx, x, y, rot, size, sprite, glow, glowAlpha, glowSize, ba
   ctx.restore();
 }
 
-function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor) {
+function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor, glowMul = 1) {
   const sway =
     Math.sin(time * flower.swaySpeed + flower.phase) * flower.swayAmp +
     Math.sin(time * flower.swaySpeed * 0.43 + flower.phase * 1.7) * flower.swayAmp * 0.45;
@@ -656,15 +742,23 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
     Math.atan2(tipX - cpX, -(tipY - cpY)) +
     Math.sin(time * flower.swaySpeed * 1.4 + flower.phase * 1.3) * 0.045;
 
+  /* M12-A: when baking is enabled the procedural strokes paint JS-graded
+     colours under filter = 'none' instead of paying a GPU filter pass per
+     stroke; sprite blits use pre-baked filter variants. With baking disabled
+     the original per-operation filtered path is preserved untouched. */
+  const bakeFilter = isSceneBakeEnabled() ? getBakeFilters().flower : '';
+  const tint = bakeFilter ? gradedTintFor(flower.tintName, bakeFilter) : flower.tint;
+
   ctx.save();
   ctx.translate(rootX, rootY);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.globalAlpha = baseAlpha;
+  if (bakeFilter) ctx.filter = 'none';
 
   /* Stem: a soft additive halo under a crisp luminous core. */
   ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = flower.tint.stemGlow;
+  ctx.strokeStyle = tint.stemGlow;
   ctx.lineWidth = flower.stemWidth * 3.4;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -672,7 +766,7 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
   ctx.stroke();
 
   ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = flower.tint.stemCore;
+  ctx.strokeStyle = tint.stemCore;
   ctx.lineWidth = flower.stemWidth;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -701,12 +795,12 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
     ctx.bezierCurveTo(len * 0.22, -wid, len * 0.68, -wid * 0.86, len, -len * 0.03);
     ctx.bezierCurveTo(len * 0.68, wid * 0.58, len * 0.26, wid * 0.6, 0, 0);
     ctx.closePath();
-    ctx.fillStyle = flower.tint.leafFill;
+    ctx.fillStyle = tint.leafFill;
     ctx.fill();
-    ctx.strokeStyle = flower.tint.leafEdge;
+    ctx.strokeStyle = tint.leafEdge;
     ctx.lineWidth = Math.max(0.7, len * 0.014);
     ctx.stroke();
-    ctx.strokeStyle = flower.tint.leafVein;
+    ctx.strokeStyle = tint.leafVein;
     ctx.lineWidth = Math.max(0.6, len * 0.012);
     ctx.beginPath();
     ctx.moveTo(len * 0.08, 0);
@@ -729,12 +823,15 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
     const bcy = by + h * 0.015;
 
     ctx.globalAlpha = baseAlpha;
-    ctx.strokeStyle = flower.tint.stemCore;
+    ctx.strokeStyle = tint.stemCore;
     ctx.lineWidth = flower.stemWidth * 0.72;
     ctx.beginPath();
     ctx.moveTo(bx, by);
     ctx.quadraticCurveTo(bcx, bcy, ex, ey);
     ctx.stroke();
+
+    /* Side-shoot stem painted: switch to baked blossom sprites only. */
+    if (bakeFilter) ctx.filter = 'none';
 
     const sideRot =
       Math.atan2(ex - bcx, -(ey - bcy)) +
@@ -749,13 +846,14 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
       ey,
       sideRot,
       side.size,
-      side.sprite,
-      side.glow,
+      bakeFilter ? blossomSprite(side.spriteVariant, side.tintName, bakeFilter) : side.sprite,
+      bakeFilter ? glowSprite(side.glowTint, bakeFilter) : side.glow,
       flower.glowAlpha * 0.85,
       side.size * 2.1,
       baseAlpha,
       sidePulse,
       boost,
+      glowMul,
     );
   }
 
@@ -763,19 +861,21 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
     0.76 +
     0.2 * Math.sin(time * flower.glowSpeed + flower.glowPhase) +
     0.06 * Math.sin(time * flower.glowSpeed * 0.47 + flower.glowPhase * 1.9);
+  if (bakeFilter) ctx.filter = 'none';
   drawBlossom(
     ctx,
     tipX,
     tipY,
     rot,
     flower.blosSize,
-    flower.sprite,
-    flower.glow,
+    bakeFilter ? blossomSprite(flower.spriteVariant, flower.tintName, bakeFilter) : flower.sprite,
+    bakeFilter ? glowSprite(flower.glowTint, bakeFilter) : flower.glow,
     flower.glowAlpha,
     flower.glowSize,
     baseAlpha,
     pulse,
     boost,
+    glowMul,
   );
 
   /* Slow orbiting glints make the nearest blossoms feel alive. */
@@ -788,11 +888,17 @@ function drawFlower(ctx, flower, time, rootX, rootY, baseAlpha, pointerX, cursor
       const sx = tipX + Math.cos(angle) * sp.orbit * 0.78 + Math.sin(angle * 0.71) * 4;
       const sy = tipY + Math.sin(angle) * sp.orbit * 0.46 - flower.blosSize * 0.1;
       const twinkle = Math.pow(0.5 + 0.5 * Math.sin(time * sp.twinkleSpeed + sp.phase * 2.3), 2.6);
-      const alpha = baseAlpha * (0.18 + 0.82 * twinkle) * (0.62 + boost * 0.6);
+      const alpha = baseAlpha * (0.18 + 0.82 * twinkle) * (0.62 + boost * 0.6) * glowMul;
       if (alpha < 0.01) continue;
       const size = sp.size * (0.65 + 0.55 * twinkle) * (1 + boost * 0.4);
       ctx.globalAlpha = clamp(alpha, 0, 1);
-      ctx.drawImage(sp.sprite, sx - size * 0.5, sy - size * 0.5, size, size);
+      ctx.drawImage(
+        bakeFilter ? flareSprite(sp.sparkTint, bakeFilter) : sp.sprite,
+        sx - size * 0.5,
+        sy - size * 0.5,
+        size,
+        size,
+      );
     }
     ctx.globalAlpha = baseAlpha;
   }
@@ -823,6 +929,44 @@ export function createFlowerField() {
   let lakeMeadowAmp = 12;
   let backFlowers = [];
   let frontFlowers = [];
+  /* M11-B: flower glow multiplier; neutral at 1. */
+  let visualGlow = 1;
+
+  /* M12-A: pre-filtered variants of the two static meadow sheets. */
+  let meadowBaked = null;
+  let lakeMeadowBaked = null;
+  let meadowTarget = null;
+  let lakeMeadowTarget = null;
+  let meadowBakedFilter = null;
+
+  function ensureMeadowBaked(filter) {
+    if (filter === meadowBakedFilter) return;
+    meadowBakedFilter = filter;
+    if (!filter) {
+      meadowBaked = meadow ? meadow.canvas : null;
+      lakeMeadowBaked = lakeMeadow ? lakeMeadow.canvas : null;
+      return;
+    }
+    if (meadow) {
+      meadowTarget = bakeCanvasFilterInto(meadowTarget, meadow.canvas, filter);
+      meadowBaked = meadowTarget;
+    } else {
+      meadowBaked = null;
+    }
+    if (lakeMeadow) {
+      lakeMeadowTarget = bakeCanvasFilterInto(lakeMeadowTarget, lakeMeadow.canvas, filter);
+      lakeMeadowBaked = lakeMeadowTarget;
+    } else {
+      lakeMeadowBaked = null;
+    }
+  }
+
+  function setVisualParams(params) {
+    const next = params.flower.glow;
+    if (next === visualGlow) return false;
+    visualGlow = next;
+    return true;
+  }
 
   function resize(nextWidth, nextHeight, _dpr, _quality, nextLayout) {
     width = nextWidth;
@@ -840,6 +984,10 @@ export function createFlowerField() {
 
     backFlowers = buildBackFlowers(width, height);
     frontFlowers = buildFrontFlowers(width, height);
+    /* Rebuilt meadow sheets invalidate their baked variants. */
+    meadowBakedFilter = null;
+    meadowBaked = null;
+    lakeMeadowBaked = null;
   }
 
   /** Meadow + back blossoms: composited after the mountains, before the bloom. */
@@ -870,12 +1018,15 @@ export function createFlowerField() {
     const shiftY = py * 4.2 * unit + Math.cos(t * 0.043) * 1.2 * unit;
 
     if (meadowProgress > 0.002) {
+      const bakeMeadow = isSceneBakeEnabled() ? getBakeFilters().flower : '';
+      if (bakeMeadow) ensureMeadowBaked(bakeMeadow);
       ctx.save();
+      if (bakeMeadow) ctx.filter = 'none';
       ctx.globalAlpha = clamp(meadowProgress * presence, 0, 1);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
       ctx.drawImage(
-        activeMeadow.canvas,
+        bakeMeadow ? (useLake ? lakeMeadowBaked : meadowBaked) : activeMeadow.canvas,
         -activeMeadow.margin + shiftX,
         activeMeadow.regionTop + shiftY + (1 - meadowProgress) * 16 * unit,
         activeMeadow.overW,
@@ -893,7 +1044,7 @@ export function createFlowerField() {
       if (alpha <= 0.004) continue;
       const rootX = flower.u * width + shiftX;
       const rootY = meadowSurface(flower.u, activeBase, activeAmp) + flower.rootOffset + shiftY + rise;
-      drawFlower(ctx, flower, t, rootX, rootY, alpha, px, cur);
+      drawFlower(ctx, flower, t, rootX, rootY, alpha, px, cur, visualGlow);
     }
   }
 
@@ -923,9 +1074,9 @@ export function createFlowerField() {
       if (alpha <= 0.004) continue;
       const rootX = flower.u * width + shiftX;
       const rootY = flower.rootY + shiftY;
-      drawFlower(ctx, flower, t, rootX, rootY, alpha, px, cur);
+      drawFlower(ctx, flower, t, rootX, rootY, alpha, px, cur, visualGlow);
     }
   }
 
-  return { resize, drawBack, drawFront };
+  return { resize, setVisualParams, drawBack, drawFront };
 }

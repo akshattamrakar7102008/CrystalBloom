@@ -28,3 +28,15 @@ export function mixColor(a, b, t) {
     Math.round(a[2] + (b[2] - a[2]) * t),
   ];
 }
+
+/**
+ * Temperature grade for flower/crystal cores. A warmth of 1 returns the
+ * original triple untouched so the neutral baseline stays byte-identical.
+ */
+export function warmRgb(rgb, warmth = 1) {
+  if (warmth === 1) return rgb;
+  const delta = Math.max(-0.5, Math.min(0.5, warmth - 1));
+  const target = delta >= 0 ? [255, 170, 88] : [206, 236, 255];
+  const t = Math.min(1, Math.abs(delta) * 1.3);
+  return mixColor(rgb, target, t);
+}

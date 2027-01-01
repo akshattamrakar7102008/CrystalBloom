@@ -1,13 +1,13 @@
 import { clamp, createRng, wrap01 } from '../core/random.js?v=9';
 import { samplePoint } from './field.js?v=10';
-import { COLORS, rgba } from './palette.js?v=9';
+import { COLORS, rgba } from './palette.js?v=10';
 import {
   crystalSprite,
   dotSprite,
   flareSprite,
   glowSprite,
   starSprite,
-} from './sprites.js?v=9';
+} from './sprites.js?v=12';
 
 const TAU = Math.PI * 2;
 const MAX_LINKS_PER_NODE = 2;
@@ -23,9 +23,10 @@ function driftVelocity(rng, speedMin, speedMax, verticalBias = 0) {
   };
 }
 
-function buildBokeh(quality) {
+function buildBokeh(quality, density = 1) {
   const rng = createRng(0xb04ce4);
-  const count = quality.bokeh;
+  const count =
+    density === 1 ? quality.bokeh : Math.max(1, Math.round(quality.bokeh * density));
   const particles = [];
 
   for (let i = 0; i < count; i += 1) {
@@ -55,9 +56,10 @@ function buildBokeh(quality) {
   return particles;
 }
 
-function buildDust(quality) {
+function buildDust(quality, density = 1) {
   const rng = createRng(0xd057f1e);
-  const count = quality.dust;
+  const count =
+    density === 1 ? quality.dust : Math.max(1, Math.round(quality.dust * density));
   const particles = [];
 
   for (let i = 0; i < count; i += 1) {
@@ -88,9 +90,12 @@ function buildDust(quality) {
 }
 
 /** Brighter motes that occasionally stitch together into faint constellations. */
-function buildLinks(quality) {
+function buildLinks(quality, density = 1) {
   const rng = createRng(0x11f2a7);
-  const count = Math.max(20, Math.round(62 * quality.areaFactor));
+  const count =
+    density === 1
+      ? Math.max(20, Math.round(62 * quality.areaFactor))
+      : Math.max(4, Math.round(62 * quality.areaFactor * density));
   const nodes = [];
 
   for (let i = 0; i < count; i += 1) {
@@ -125,9 +130,10 @@ function buildLinks(quality) {
   return nodes;
 }
 
-function buildStars(quality) {
+function buildStars(quality, density = 1) {
   const rng = createRng(0x57a25);
-  const count = quality.stars;
+  const count =
+    density === 1 ? quality.stars : Math.max(1, Math.round(quality.stars * density));
   const particles = [];
 
   for (let i = 0; i < count; i += 1) {
@@ -166,9 +172,10 @@ function buildStars(quality) {
   return particles;
 }
 
-function buildCrystals(quality) {
+function buildCrystals(quality, density = 1) {
   const rng = createRng(0xc0ffee);
-  const count = quality.crystals;
+  const count =
+    density === 1 ? quality.crystals : Math.max(1, Math.round(quality.crystals * density));
   const particles = [];
   const tints = ['ice', 'ice', 'blue', 'lavender'];
 
@@ -219,25 +226,50 @@ export function createParticleLayer() {
   let linkNearestA = null;
   let linkNearestB = null;
   let linkDegree = null;
+  let lastQuality = null;
+  /* M11-B: derived visual settings; every multiplier is neutral at 1. */
+  const visual = { density: 1, size: 1, speed: 1, sparkle: 1 };
 
   /* Shared scratch output for the cursor response, keeping the frame loop allocation-free. */
   let offsetX = 0;
   let offsetY = 0;
 
-  function resize(nextWidth, nextHeight, quality) {
-    width = nextWidth;
-    height = nextHeight;
-    bokeh = buildBokeh(quality);
-    dust = buildDust(quality);
-    links = buildLinks(quality);
-    stars = buildStars(quality);
-    crystals = buildCrystals(quality);
+  function buildParticles() {
+    if (!lastQuality) return;
+    bokeh = buildBokeh(lastQuality, visual.density);
+    dust = buildDust(lastQuality, visual.density);
+    links = buildLinks(lastQuality, visual.density);
+    stars = buildStars(lastQuality, visual.density);
+    crystals = buildCrystals(lastQuality, visual.density);
 
     linkDist = clamp(Math.min(width, height) * 0.13, 78, 136);
     linkWidth = clamp(Math.min(width, height) / 860, 0.62, 1.05);
     linkNearestA = new Int16Array(links.length);
     linkNearestB = new Int16Array(links.length);
     linkDegree = new Uint8Array(links.length);
+  }
+
+  function setVisualParams(params) {
+    const next = params.particles;
+    const densityChanged = next.density !== visual.density;
+    const changed =
+      densityChanged ||
+      next.size !== visual.size ||
+      next.speed !== visual.speed ||
+      next.sparkle !== visual.sparkle;
+    visual.density = next.density;
+    visual.size = next.size;
+    visual.speed = next.speed;
+    visual.sparkle = next.sparkle;
+    if (densityChanged && width > 0) buildParticles();
+    return changed;
+  }
+
+  function resize(nextWidth, nextHeight, quality) {
+    width = nextWidth;
+    height = nextHeight;
+    lastQuality = quality;
+    buildParticles();
   }
 
   /**
@@ -270,9 +302,11 @@ export function createParticleLayer() {
     const rMid = rOn ? reactive.mid : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const flow = time + rBass * 0.25 + rPulse * 0.11;
+    const t = time * visual.speed;
+    const flow = t + rBass * 0.25 + rPulse * 0.11;
     const energy = 1 + 0.16 * rBass + 0.11 * rPulse;
     const glow = 1 + 0.33 * rIntensity + 0.18 * rMid + 0.11 * rBass;
+    const sizeMul = visual.size;
     for (const particle of bokeh) {
       const a = flow * particle.swaySpeed + particle.phase;
       const b = a * 0.83 + particle.phase * 0.3;
@@ -286,17 +320,12 @@ export function createParticleLayer() {
         pointerY * 23 * particle.depth;
       const pulse =
         0.8 +
-        0.14 * Math.sin(time * particle.pulseSpeed + particle.phase * 0.7) +
-        0.06 * Math.sin(time * particle.pulseSpeed * 0.53 + particle.phase * 1.9);
+        0.14 * Math.sin(t * particle.pulseSpeed + particle.phase * 0.7) +
+        0.06 * Math.sin(t * particle.pulseSpeed * 0.53 + particle.phase * 1.9);
 
       ctx.globalAlpha = Math.min(1, particle.alpha * pulse * opacity * glow);
-      ctx.drawImage(
-        particle.sprite,
-        x - particle.size / 2,
-        y - particle.size / 2,
-        particle.size,
-        particle.size,
-      );
+      const size = particle.size * sizeMul;
+      ctx.drawImage(particle.sprite, x - size / 2, y - size / 2, size, size);
     }
   }
 
@@ -307,10 +336,12 @@ export function createParticleLayer() {
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const flow = time + rBass * 0.34 + rPulse * 0.16;
+    const t = time * visual.speed;
+    const flow = t + rBass * 0.34 + rPulse * 0.16;
     const energy = 1 + 0.2 * rBass + 0.135 * rPulse;
     const glow = 1 + 0.33 * rIntensity + 0.22 * rHigh + 0.135 * rBass;
-    const sparkle = 1 + 0.44 * rHigh + 0.33 * rSparkle;
+    const sparkle = visual.sparkle * (1 + 0.44 * rHigh + 0.33 * rSparkle);
+    const sizeMul = visual.size;
     for (const particle of dust) {
       const nx = wrap01(
         particle.x + flow * particle.vx + (pointerX * 17 * particle.depth) / width,
@@ -349,7 +380,7 @@ export function createParticleLayer() {
         particle.twinkleFloor +
         (1 - particle.twinkleFloor) * Math.pow(blend, particle.twinkleSharp);
       const twinkle = Math.min(1, baseTwinkle * sparkle);
-      const size = particle.size * (1 + 0.14 * rHigh + 0.08 * rPulse);
+      const size = particle.size * sizeMul * (1 + 0.14 * rHigh + 0.08 * rPulse);
       const alpha = Math.min(1, particle.alpha * twinkle * edgeFade * opacity * glow);
 
       ctx.globalAlpha = alpha;
@@ -372,10 +403,12 @@ export function createParticleLayer() {
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const flow = time + rBass * 0.3 + rPulse * 0.14;
+    const t = time * visual.speed;
+    const flow = t + rBass * 0.3 + rPulse * 0.14;
     const energy = 1 + 0.18 * rBass + 0.11 * rPulse;
     const glow = 1 + 0.31 * rIntensity + 0.18 * rBass + 0.135 * rHigh;
-    const sparkle = 1 + 0.39 * rHigh + 0.33 * rSparkle;
+    const sparkle = visual.sparkle * (1 + 0.39 * rHigh + 0.33 * rSparkle);
+    const sizeMul = visual.size;
 
     /* Positions for this frame, including gentle cursor gravity. */
     for (let i = 0; i < count; i += 1) {
@@ -466,7 +499,7 @@ export function createParticleLayer() {
         const closeness = 1 - Math.sqrt(d2) / linkDist;
         const shimmer =
           0.72 +
-          0.28 * Math.sin(time * (0.9 + 0.12 * rSparkle) + a.phase + b.phase);
+          0.28 * Math.sin(t * (0.9 + 0.12 * rSparkle) + a.phase + b.phase);
         let alpha = Math.pow(closeness, 1.3) * fade * shimmer * 0.64 * glow;
 
         if (hasCursor) {
@@ -506,7 +539,7 @@ export function createParticleLayer() {
         1,
         (0.34 + 0.66 * Math.pow(wave * 0.68 + second * 0.32, 1.5)) * sparkle,
       );
-      const size = node.size * (1 + 0.115 * rHigh + 0.07 * rPulse);
+      const size = node.size * sizeMul * (1 + 0.115 * rHigh + 0.07 * rPulse);
 
       ctx.globalAlpha = Math.min(
         1,
@@ -529,10 +562,12 @@ export function createParticleLayer() {
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const flow = time + rBass * 0.23 + rPulse * 0.11;
+    const t = time * visual.speed;
+    const flow = t + rBass * 0.23 + rPulse * 0.11;
     const energy = 1 + 0.16 * rBass + 0.11 * rPulse;
     const glow = 1 + 0.33 * rIntensity + 0.24 * rHigh + 0.135 * rBass;
-    const sparkle = 1 + 0.44 * rHigh + 0.38 * rSparkle;
+    const sparkle = visual.sparkle * (1 + 0.44 * rHigh + 0.38 * rSparkle);
+    const sizeMul = visual.size;
     for (const particle of stars) {
       const x =
         particle.x * width +
@@ -560,18 +595,19 @@ export function createParticleLayer() {
         twinkle += Math.pow(w1, 7) * particle.surge * (0.4 + 0.6 * wave);
       }
       twinkle = Math.min(1, twinkle * sparkle);
-      const starSize = particle.size * (1 + 0.16 * rHigh + 0.07 * rPulse);
+      const starSize = particle.size * sizeMul * (1 + 0.16 * rHigh + 0.07 * rPulse);
 
       if (particle.flareSize > 0) {
         ctx.save();
         ctx.translate(x, y);
-        ctx.rotate(particle.flareRot + Math.sin(time * 0.06 + particle.phase * 0.3) * 0.045);
+        ctx.rotate(particle.flareRot + Math.sin(t * 0.06 + particle.phase * 0.3) * 0.045);
         ctx.globalAlpha = Math.min(
           1,
           particle.flareAlpha * (0.3 + 0.7 * twinkle) * opacity * (glow + 0.29 * rSparkle),
         );
         const flareSize =
           particle.flareSize *
+          sizeMul *
           (0.9 + 0.1 * twinkle) *
           (1 + 0.14 * rSparkle + 0.09 * rPulse);
         ctx.drawImage(
@@ -602,10 +638,12 @@ export function createParticleLayer() {
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const flow = time + rBass * 0.3 + rPulse * 0.14;
+    const t = time * visual.speed;
+    const flow = t + rBass * 0.3 + rPulse * 0.14;
     const energy = 1 + 0.18 * rBass + 0.11 * rPulse;
     const glow = 1 + 0.31 * rIntensity + 0.22 * rHigh + 0.135 * rBass;
-    const sparkle = 1 + 0.36 * rHigh + 0.31 * rSparkle;
+    const sparkle = visual.sparkle * (1 + 0.36 * rHigh + 0.31 * rSparkle);
+    const sizeMul = visual.size;
     for (const particle of crystals) {
       const nx = wrap01(
         particle.x + flow * particle.vx + (pointerX * 30 * particle.depth) / width,
@@ -634,7 +672,7 @@ export function createParticleLayer() {
         1,
         (0.5 + 0.5 * Math.pow(wave * 0.72 + second * 0.28, 1.5)) * sparkle,
       );
-      const size = particle.size * (1 + 0.115 * rHigh + 0.07 * rPulse);
+      const size = particle.size * sizeMul * (1 + 0.115 * rHigh + 0.07 * rPulse);
 
       ctx.save();
       ctx.translate(x, y);
@@ -666,5 +704,5 @@ export function createParticleLayer() {
     ctx.restore();
   }
 
-  return { resize, draw };
+  return { resize, setVisualParams, draw };
 }

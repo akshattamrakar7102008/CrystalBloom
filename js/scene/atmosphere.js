@@ -1,6 +1,11 @@
 import { clamp, createRng, wrap01 } from '../core/random.js?v=9';
-import { rgba } from './palette.js?v=9';
-import { glowSprite } from './sprites.js?v=9';
+import { rgba } from './palette.js?v=10';
+import { glowSprite } from './sprites.js?v=12';
+import {
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const TAU = Math.PI * 2;
 
@@ -154,9 +159,9 @@ function pickTint(rng, entries) {
   return entries[entries.length - 1][0];
 }
 
-function buildMotes(width, height) {
+function buildMotes(width, height, density = 1) {
   const rng = createRng(0x307e5);
-  const count = clamp(Math.round(width / 28), 18, 58);
+  const count = clamp(Math.round((width / 28) * density), 18, 58);
   const unit = clamp(Math.min(width, height) / 900, 0.62, 1.12);
   const motes = [];
 
@@ -175,15 +180,17 @@ function buildMotes(width, height) {
       speed: 0.7 + rng() * 1.9,
       depth: 0.4 + rng() * 0.6,
       sprite: glowSprite(tint),
+      /* M12-A: identity for draw-time baked-variant resolution. */
+      tint,
     });
   }
 
   return motes;
 }
 
-function buildOrbs(width, height) {
+function buildOrbs(width, height, density = 1) {
   const rng = createRng(0xb0cea1);
-  const count = clamp(Math.round(width / 170), 4, 11);
+  const count = clamp(Math.round((width / 170) * density), 4, 11);
   const unit = clamp(Math.min(width, height) / 900, 0.62, 1.15);
   const orbs = [];
 
@@ -201,6 +208,8 @@ function buildOrbs(width, height) {
       pulseSpeed: 0.2 + rng() * 0.35,
       depth: 0.5 + rng() * 0.5,
       sprite: glowSprite(tint),
+      /* M12-A: identity for draw-time baked-variant resolution. */
+      tint,
     });
   }
 
@@ -221,6 +230,60 @@ export function createAtmosphere() {
   let lowMist = null;
   let motes = [];
   let orbs = [];
+  /* M11-B: derived visual settings; density 1 is the neutral M10 baseline. */
+  let density = 1;
+
+  function setVisualParams(params) {
+    const next = params.environment.atmosphereDensity;
+    if (next === density) return false;
+    density = next;
+    if (width > 0) {
+      motes = buildMotes(width, height, density);
+      orbs = buildOrbs(width, height, density);
+    }
+    return true;
+  }
+
+  /* M12-A: pre-filtered variants of the static wash/mist sheets plus the
+     orb/mote glow sprites (resolved through the shared sprites.js variant
+     cache at draw time). */
+  let ambientBaked = null;
+  let ambientTarget = null;
+  let ambientFilter = null;
+  let mistBakedFilter = null;
+  let mistTargets = [];
+  let lowMistTarget = null;
+
+  function ensureAmbientBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === ambientFilter) return;
+    ambientFilter = filter;
+    if (!filter) {
+      ambientBaked = ambient;
+      return;
+    }
+    ambientTarget = bakeCanvasFilterInto(ambientTarget, ambient, filter);
+    ambientBaked = ambientTarget;
+  }
+
+  function ensureMistBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === mistBakedFilter) return;
+    mistBakedFilter = filter;
+    if (!filter) {
+      for (const sheet of mistSheets) sheet.bakedCanvas = sheet.canvas;
+      if (lowMist) lowMist.bakedCanvas = lowMist.canvas;
+      return;
+    }
+    for (let i = 0; i < mistSheets.length; i += 1) {
+      mistTargets[i] = bakeCanvasFilterInto(mistTargets[i], mistSheets[i].canvas, filter);
+      mistSheets[i].bakedCanvas = mistTargets[i];
+    }
+    if (lowMist) {
+      lowMistTarget = bakeCanvasFilterInto(lowMistTarget, lowMist.canvas, filter);
+      lowMist.bakedCanvas = lowMistTarget;
+    }
+  }
 
   function resize(nextWidth, nextHeight) {
     width = nextWidth;
@@ -236,25 +299,35 @@ export function createAtmosphere() {
       ...LOW_MIST,
       canvas: paintMistSheet(LOW_MIST.seed, LOW_MIST.tint, LOW_MIST.blobs),
     };
+    /* Rebuilt sheets invalidate their baked variants. */
+    mistBakedFilter = null;
+    ambientFilter = null;
 
-    motes = buildMotes(width, height);
-    orbs = buildOrbs(width, height);
+    motes = buildMotes(width, height, density);
+    orbs = buildOrbs(width, height, density);
   }
 
   /** Broad, slowly breathing wash of aurora light over mountains and sky. */
   function drawAmbient(ctx, time, alpha) {
     if (!ambient || alpha <= 0.002) return;
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureAmbientBaked();
     const breathe = 0.86 + 0.14 * Math.sin(time * 0.11 + 0.4);
     ctx.save();
+    if (baking) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(alpha * breathe, 0, 1);
+    ctx.globalAlpha = clamp(
+      alpha * breathe * (1 + (density - 1) * 0.2),
+      0,
+      1,
+    );
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
-    ctx.drawImage(ambient, 0, 0, width, height);
+    ctx.drawImage(baking ? ambientBaked : ambient, 0, 0, width, height);
     ctx.restore();
   }
 
-  function drawSheet(ctx, sheet, time, alpha, pointerX, pointerY) {
+  function drawSheet(ctx, sheet, time, alpha, pointerX, pointerY, canvasOverride = null) {
     const dw = width * 1.16;
     const dh = height * sheet.height;
     const maxShift = (dw - width) * 0.5 - 1;
@@ -266,19 +339,34 @@ export function createAtmosphere() {
       Math.sin(time * sheet.speed * 0.63 + sheet.phase * 1.4) * 5 * unit;
     const breathe = 0.76 + 0.24 * Math.sin(time * sheet.breatheSpeed + sheet.phase * 0.8);
 
-    ctx.globalAlpha = clamp(sheet.alpha * alpha * breathe, 0, 1);
-    ctx.drawImage(sheet.canvas, dx, dy, dw, dh);
+    ctx.globalAlpha = clamp(
+      sheet.alpha * alpha * breathe * (1 + (density - 1) * 0.2),
+      0,
+      1,
+    );
+    ctx.drawImage(canvasOverride || sheet.canvas, dx, dy, dw, dh);
   }
 
   /** Valley mist layered over the mountain feet and meadow, behind the bloom. */
   function drawMist(ctx, time, alpha, pointerX, pointerY) {
     if (!mistSheets.length || alpha <= 0.002) return;
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureMistBaked();
     ctx.save();
+    if (baking) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
     for (let i = 0; i < mistSheets.length; i += 1) {
-      drawSheet(ctx, mistSheets[i], time, alpha, pointerX, pointerY);
+      drawSheet(
+        ctx,
+        mistSheets[i],
+        time,
+        alpha,
+        pointerX,
+        pointerY,
+        baking ? mistSheets[i].bakedCanvas : null,
+      );
     }
     ctx.restore();
   }
@@ -287,6 +375,10 @@ export function createAtmosphere() {
   function drawFront(ctx, time, alpha, cursor, pointerX, pointerY, reduceMotion = false) {
     if (!lowMist || alpha <= 0.002) return;
 
+    /* M12-A: with baking enabled every orb/mote/low-mist blit uses a
+       pre-filtered sprite or sheet and the layer turns the canvas filter off;
+       with baking disabled the original per-operation filter path is kept. */
+    const bakeFilter = isSceneBakeEnabled() ? getBakeFilters().environment : '';
     const t = reduceMotion ? 0 : time;
     const px = reduceMotion ? 0 : pointerX;
     const py = reduceMotion ? 0 : pointerY;
@@ -294,6 +386,7 @@ export function createAtmosphere() {
     const hasCursor = cur && cur.power > 0.001;
 
     ctx.save();
+    if (bakeFilter) ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
 
@@ -310,7 +403,13 @@ export function createAtmosphere() {
       const pulse = 0.72 + 0.28 * Math.sin(t * orb.pulseSpeed + orb.phase * 1.3);
       const size = orb.size * (0.9 + 0.14 * pulse);
       ctx.globalAlpha = clamp(orb.alpha * pulse * alpha * edge, 0, 1);
-      ctx.drawImage(orb.sprite, x - size * 0.5, y - size * 0.5, size, size);
+      ctx.drawImage(
+        bakeFilter ? glowSprite(orb.tint, bakeFilter) : orb.sprite,
+        x - size * 0.5,
+        y - size * 0.5,
+        size,
+        size,
+      );
     }
 
     /* Rising spores of light that answer the pointer gently. */
@@ -348,15 +447,27 @@ export function createAtmosphere() {
       if (alphaMote < 0.012) continue;
       const size = mote.size * (0.72 + 0.32 * twinkle);
       ctx.globalAlpha = clamp(alphaMote, 0, 1);
-      ctx.drawImage(mote.sprite, x - size * 0.5, y - size * 0.5, size, size);
+      ctx.drawImage(
+        bakeFilter ? glowSprite(mote.tint, bakeFilter) : mote.sprite,
+        x - size * 0.5,
+        y - size * 0.5,
+        size,
+        size,
+      );
     }
 
-    /* Low ground mist pooling around the foreground stems. */
+    /* Low ground mist pooling around the foreground stems, baked like the
+       valley mist. */
     ctx.globalCompositeOperation = 'screen';
-    drawSheet(ctx, lowMist, t, alpha * 0.82, px, py);
+    if (isSceneBakeEnabled()) {
+      ensureMistBaked();
+      drawSheet(ctx, lowMist, t, alpha * 0.82, px, py, lowMist.bakedCanvas);
+    } else {
+      drawSheet(ctx, lowMist, t, alpha * 0.82, px, py);
+    }
 
     ctx.restore();
   }
 
-  return { resize, drawAmbient, drawMist, drawFront };
+  return { resize, setVisualParams, drawAmbient, drawMist, drawFront };
 }

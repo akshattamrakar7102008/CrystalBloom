@@ -1,7 +1,7 @@
-import { LOOP } from '../scene/loop-timeline.js?v=13';
-import { SHARDS } from '../scene/crystal-shards.js?v=11';
-import { FORMATION } from '../scene/crystal-formation.js?v=12';
-import { MAGICAL } from '../scene/magical-lake.js?v=13';
+import { LOOP } from '../scene/loop-timeline.js?v=15';
+import { SHARDS } from '../scene/crystal-shards.js?v=14';
+import { FORMATION } from '../scene/crystal-formation.js?v=15';
+import { MAGICAL } from '../scene/magical-lake.js?v=16';
 
 /*
  * M10 scene shortcuts. Every start time is read from the existing milestone

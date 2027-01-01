@@ -1,5 +1,12 @@
-import { rgba } from './palette.js?v=9';
+import { rgba, warmRgb } from './palette.js?v=10';
 import { clamp, createRng } from '../core/random.js?v=9';
+import {
+  bakeCanvasFilter,
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  gradeRgba,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const TAU = Math.PI * 2;
 
@@ -418,7 +425,7 @@ function paintPetalSprite(lengthPx, spec, renderDpr, seed) {
 /*  Glow sprites                                                      */
 /* ------------------------------------------------------------------ */
 
-function paintCoreSprite(sidePx) {
+function paintCoreSprite(sidePx, warmth = 1) {
   const size = Math.max(96, Math.ceil(sidePx));
   const canvas = surface(size);
   const ctx = canvas.getContext('2d');
@@ -426,13 +433,13 @@ function paintCoreSprite(sidePx) {
   const R = c;
 
   const bloom = ctx.createRadialGradient(c, c, 0, c, c, R);
-  bloom.addColorStop(0, rgba([255, 246, 224], 1));
-  bloom.addColorStop(0.03, rgba([255, 240, 210], 1));
-  bloom.addColorStop(0.065, rgba([255, 220, 176], 0.94));
-  bloom.addColorStop(0.11, rgba([255, 190, 160], 0.84));
-  bloom.addColorStop(0.17, rgba([255, 158, 184], 0.66));
-  bloom.addColorStop(0.24, rgba([248, 124, 188], 0.38));
-  bloom.addColorStop(0.32, rgba([236, 112, 204], 0.16));
+  bloom.addColorStop(0, rgba(warmRgb([255, 246, 224], warmth), 1));
+  bloom.addColorStop(0.03, rgba(warmRgb([255, 240, 210], warmth), 1));
+  bloom.addColorStop(0.065, rgba(warmRgb([255, 220, 176], warmth), 0.94));
+  bloom.addColorStop(0.11, rgba(warmRgb([255, 190, 160], warmth), 0.84));
+  bloom.addColorStop(0.17, rgba(warmRgb([255, 158, 184], warmth), 0.66));
+  bloom.addColorStop(0.24, rgba(warmRgb([248, 124, 188], warmth), 0.38));
+  bloom.addColorStop(0.32, rgba(warmRgb([236, 112, 204], warmth), 0.16));
   bloom.addColorStop(0.44, rgba([216, 120, 228], 0.07));
   bloom.addColorStop(0.62, rgba([184, 136, 255], 0.025));
   bloom.addColorStop(0.82, rgba([176, 128, 250], 0.008));
@@ -445,16 +452,16 @@ function paintCoreSprite(sidePx) {
   /* Luminous golden pearl sitting in the middle of the rose glow. */
   const pearlR = R * 0.12;
   const pearl = ctx.createRadialGradient(c - R * 0.02, c - R * 0.025, 0, c, c, pearlR);
-  pearl.addColorStop(0, rgba([255, 250, 232], 0.94));
-  pearl.addColorStop(0.36, rgba([255, 226, 178], 0.66));
-  pearl.addColorStop(0.66, rgba([255, 182, 164], 0.24));
-  pearl.addColorStop(1, rgba([255, 170, 160], 0));
+  pearl.addColorStop(0, rgba(warmRgb([255, 250, 232], warmth), 0.94));
+  pearl.addColorStop(0.36, rgba(warmRgb([255, 226, 178], warmth), 0.66));
+  pearl.addColorStop(0.66, rgba(warmRgb([255, 182, 164], warmth), 0.24));
+  pearl.addColorStop(1, rgba(warmRgb([255, 170, 160], warmth), 0));
   ctx.fillStyle = pearl;
   ctx.beginPath();
   ctx.arc(c, c, pearlR, 0, TAU);
   ctx.fill();
 
-  ctx.strokeStyle = rgba([255, 232, 206], 0.16);
+  ctx.strokeStyle = rgba(warmRgb([255, 232, 206], warmth), 0.16);
   ctx.lineWidth = Math.max(1, size * 0.0055);
   ctx.beginPath();
   ctx.arc(c, c, R * 0.17, 0, TAU);
@@ -463,15 +470,15 @@ function paintCoreSprite(sidePx) {
   return canvas;
 }
 
-function drawFlareRay(ctx, angle, length, halfWidth, alpha, color) {
+function drawFlareRay(ctx, angle, length, halfWidth, alpha, color, core = FLARE_CORE) {
   ctx.save();
   ctx.rotate(angle);
   const grad = ctx.createLinearGradient(-length, 0, length, 0);
   grad.addColorStop(0, rgba(color, 0));
   grad.addColorStop(0.28, rgba(color, alpha * 0.16));
-  grad.addColorStop(0.45, rgba(FLARE_CORE, alpha * 0.72));
-  grad.addColorStop(0.5, rgba(FLARE_CORE, alpha));
-  grad.addColorStop(0.55, rgba(FLARE_CORE, alpha * 0.72));
+  grad.addColorStop(0.45, rgba(core, alpha * 0.72));
+  grad.addColorStop(0.5, rgba(core, alpha));
+  grad.addColorStop(0.55, rgba(core, alpha * 0.72));
   grad.addColorStop(0.72, rgba(color, alpha * 0.16));
   grad.addColorStop(1, rgba(color, 0));
   ctx.fillStyle = grad;
@@ -484,15 +491,16 @@ function drawFlareRay(ctx, angle, length, halfWidth, alpha, color) {
   ctx.restore();
 }
 
-function paintFlareSprite(sidePx) {
+function paintFlareSprite(sidePx, warmth = 1) {
   const size = Math.max(128, Math.ceil(sidePx));
   const canvas = surface(size);
   const ctx = canvas.getContext('2d');
   const c = size / 2;
   ctx.translate(c, c);
+  const core = warmRgb(FLARE_CORE, warmth);
 
   const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, c * 0.7);
-  halo.addColorStop(0, rgba([255, 236, 214], 0.1));
+  halo.addColorStop(0, rgba(warmRgb([255, 236, 214], warmth), 0.1));
   halo.addColorStop(0.22, rgba(PINK, 0.08));
   halo.addColorStop(0.55, rgba(ROSE, 0.04));
   halo.addColorStop(0.78, rgba(ROSE, 0.018));
@@ -503,10 +511,10 @@ function paintFlareSprite(sidePx) {
   ctx.fill();
 
   ctx.globalCompositeOperation = 'lighter';
-  drawFlareRay(ctx, 0, c * 0.96, c * 0.022, 0.42, PINK);
-  drawFlareRay(ctx, Math.PI / 2, c * 0.96, c * 0.022, 0.36, PINK);
-  drawFlareRay(ctx, Math.PI / 4, c * 0.46, c * 0.014, 0.16, PINK);
-  drawFlareRay(ctx, -Math.PI / 4, c * 0.46, c * 0.014, 0.16, PINK);
+  drawFlareRay(ctx, 0, c * 0.96, c * 0.022, 0.42, PINK, core);
+  drawFlareRay(ctx, Math.PI / 2, c * 0.96, c * 0.022, 0.36, PINK, core);
+  drawFlareRay(ctx, Math.PI / 4, c * 0.46, c * 0.014, 0.16, PINK, core);
+  drawFlareRay(ctx, -Math.PI / 4, c * 0.46, c * 0.014, 0.16, PINK, core);
 
   return canvas;
 }
@@ -519,10 +527,11 @@ const MOTE_TINTS = {
   pink: PINK,
 };
 
-function moteSprite(tintName) {
-  let sprite = moteCache.get(tintName);
-  if (sprite) return sprite;
+/* M12-A: one generation of pre-filtered mote variants, evicted on grade change. */
+let moteVariantFilter = '';
+let moteVariantKeys = [];
 
+function buildMoteSprite(tintName) {
   const tint = MOTE_TINTS[tintName] ?? ICE;
   const size = 64;
   const canvas = surface(size);
@@ -540,9 +549,29 @@ function moteSprite(tintName) {
   ctx.fill();
 
   drawSparkle(ctx, c, c, size * 0.42, 0.9);
-  sprite = canvas;
-  moteCache.set(tintName, sprite);
-  return sprite;
+  return canvas;
+}
+
+function moteSprite(tintName, filter = '') {
+  let sprite = moteCache.get(tintName);
+  if (!sprite) {
+    sprite = buildMoteSprite(tintName);
+    moteCache.set(tintName, sprite);
+  }
+  if (!filter) return sprite;
+  if (filter !== moteVariantFilter) {
+    for (const variantKey of moteVariantKeys) moteCache.delete(variantKey);
+    moteVariantKeys = [];
+    moteVariantFilter = filter;
+  }
+  const variantKey = `${tintName}|${filter}`;
+  let baked = moteCache.get(variantKey);
+  if (!baked) {
+    baked = bakeCanvasFilter(sprite, filter);
+    moteCache.set(variantKey, baked);
+    moteVariantKeys.push(variantKey);
+  }
+  return baked;
 }
 
 /* ------------------------------------------------------------------ */
@@ -599,12 +628,41 @@ export function createFlower() {
   let coreSprite = null;
   let flareSprite = null;
 
+  /* M12-A: the bloom composition is rebuilt every frame, so its pre-filtered
+     variants are re-baked into persistent scratch canvases (allocation-free)
+     and blitted unfiltered instead of filtering three large draw operations. */
+  let flowerScratch = null;
+  let mirrorScratch = null;
+
   let rings = [];
   let petals = [];
   let motes = [];
   /* Resize-invariant gradients, rebuilt lazily after each resize. */
   let haloGradient = null;
   let poolGradient = null;
+  let haloGradientFilter = null;
+  let poolGradientFilter = null;
+  /* M11-B: derived visual settings; neutral at glow 1, warmth 1. */
+  let visualGlow = 1;
+  let visualWarmth = 1;
+  let builtWarmth = 1;
+
+  function rebuildCoreSprites() {
+    if (!radius) return;
+    coreSprite = paintCoreSprite(radius * 1.22 * renderDpr, visualWarmth);
+    flareSprite = paintFlareSprite(radius * 1.9 * renderDpr, visualWarmth);
+    builtWarmth = visualWarmth;
+  }
+
+  function setVisualParams(params) {
+    const nextGlow = params.flower.glow;
+    const nextWarmth = params.flower.coreWarmth;
+    const changed = nextGlow !== visualGlow || nextWarmth !== visualWarmth;
+    visualGlow = nextGlow;
+    visualWarmth = nextWarmth;
+    if (visualWarmth !== builtWarmth) rebuildCoreSprites();
+    return changed;
+  }
 
   function buildRings() {
     rings = [];
@@ -684,16 +742,19 @@ export function createFlower() {
     mirrorCanvas = surface(layerSize);
     mirrorCtx = mirrorCanvas.getContext('2d');
 
-    coreSprite = paintCoreSprite(radius * 1.22 * renderDpr);
-    flareSprite = paintFlareSprite(radius * 1.9 * renderDpr);
+    coreSprite = paintCoreSprite(radius * 1.22 * renderDpr, visualWarmth);
+    flareSprite = paintFlareSprite(radius * 1.9 * renderDpr, visualWarmth);
+    builtWarmth = visualWarmth;
 
     buildRings();
     buildMotes();
     haloGradient = null;
     poolGradient = null;
+    haloGradientFilter = null;
+    poolGradientFilter = null;
   }
 
-  function renderFlower(time, pointerX, pointerY, reveal = 1, reactive = null) {
+  function renderFlower(time, pointerX, pointerY, reveal = 1, reactive = null, buildMirror = true) {
     const fctx = flowerCtx;
     const layerSize = flowerCanvas.width;
     const cssSize = layerSize / renderDpr;
@@ -732,9 +793,9 @@ export function createFlower() {
     const auraR = radius * (1.07 + 0.041 * Math.min(1, rBass + rPulse * 0.6));
     const auraLift = 1 + 0.63 * rBass + 0.35 * rIntensity + 0.12 * rPulse;
     const aura = fctx.createRadialGradient(0, 0, radius * 0.08, 0, 0, auraR);
-    aura.addColorStop(0, rgba([255, 184, 220], Math.min(0.7, 0.055 * auraLift)));
-    aura.addColorStop(0.3, rgba([150, 196, 255], Math.min(0.6, 0.055 * auraLift)));
-    aura.addColorStop(0.62, rgba([92, 144, 255], Math.min(0.4, 0.028 * auraLift)));
+    aura.addColorStop(0, rgba([255, 184, 220], Math.min(0.7, 0.055 * auraLift * visualGlow)));
+    aura.addColorStop(0.3, rgba([150, 196, 255], Math.min(0.6, 0.055 * auraLift * visualGlow)));
+    aura.addColorStop(0.62, rgba([92, 144, 255], Math.min(0.4, 0.028 * auraLift * visualGlow)));
     aura.addColorStop(1, rgba([80, 120, 255], 0));
     fctx.fillStyle = aura;
     fctx.beginPath();
@@ -816,7 +877,8 @@ export function createFlower() {
     if (coreOpen > 0.001) {
       fctx.save();
       fctx.globalCompositeOperation = 'source-over';
-      fctx.globalAlpha = corePulse * coreOpen;
+      fctx.globalAlpha =
+        visualGlow === 1 ? corePulse * coreOpen : Math.min(1, corePulse * coreOpen * visualGlow);
       const litCoreScale = coreScale * coreOpen;
       fctx.drawImage(
         coreSprite,
@@ -844,7 +906,8 @@ export function createFlower() {
         1,
         (0.28 + 0.055 * Math.sin(time * 1.7)) *
           (1 + 0.22 * rHigh + 0.24 * rIntensity + 0.1 * rPulse) *
-          flareOpen,
+          flareOpen *
+          visualGlow,
       );
       fctx.rotate(-0.18 + time * 0.022 + pointerY * 0.02);
       fctx.drawImage(
@@ -874,8 +937,13 @@ export function createFlower() {
       }
     }
 
-    /* ---- Fade the exact same bloom into a glossy floor reflection ---- */
-    const mctx = mirrorCtx;
+    if (buildMirror) buildMirrorCanvas(mirrorCtx, flowerCanvas);
+
+    return cssSize;
+  }
+
+  function buildMirrorCanvas(mctx, source) {
+    const layerSize = source.width;
     mctx.setTransform(1, 0, 0, 1, 0, 0);
     mctx.globalAlpha = 1;
     mctx.globalCompositeOperation = 'source-over';
@@ -885,7 +953,7 @@ export function createFlower() {
     mctx.save();
     mctx.translate(0, layerSize);
     mctx.scale(1, -1);
-    mctx.drawImage(flowerCanvas, 0, 0);
+    mctx.drawImage(source, 0, 0);
     mctx.restore();
 
     /* Strongest at the horizon (flower's lower edge), fading with distance. */
@@ -899,8 +967,14 @@ export function createFlower() {
     mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
     mctx.fillStyle = mask;
     mctx.fillRect(0, 0, layerSize, layerSize);
+    mctx.globalCompositeOperation = 'source-over';
+  }
 
-    return cssSize;
+  function ensureMirrorScratch(size) {
+    if (!mirrorScratch || mirrorScratch.width !== size || mirrorScratch.height !== size) {
+      mirrorScratch = surface(size);
+    }
+    return mirrorScratch;
   }
 
   function drawStageGlow(ctx, dx, dy, time, alpha = 1, reactive = null) {
@@ -909,17 +983,21 @@ export function createFlower() {
     const rBass = rOn ? reactive.bass : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
+    const bakeFilter = isSceneBakeEnabled() ? getBakeFilters().flower : '';
+    const glowColor = (rgb, a) => (bakeFilter ? gradeRgba(bakeFilter, rgb, a) : rgba(rgb, a));
     ctx.save();
+    if (bakeFilter) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
     ctx.globalAlpha = Math.min(
       1,
-      alpha * (1 + 0.39 * rIntensity + 0.26 * rBass + 0.12 * rPulse),
+      alpha * (1 + 0.39 * rIntensity + 0.26 * rBass + 0.12 * rPulse) * visualGlow,
     );
 
     /* Cool halo behind the bloom. The gradient lives in local coordinates so
        it is cached across frames and moved by translation alone. */
     const haloR = radius * 1.72;
-    if (!haloGradient) {
+    if (!haloGradient || haloGradientFilter !== bakeFilter) {
+      haloGradientFilter = bakeFilter;
       haloGradient = ctx.createRadialGradient(
         0,
         0,
@@ -928,10 +1006,10 @@ export function createFlower() {
         0,
         haloR,
       );
-      haloGradient.addColorStop(0, rgba([168, 208, 255], 0.13));
-      haloGradient.addColorStop(0.42, rgba([96, 142, 255], 0.09));
-      haloGradient.addColorStop(0.75, rgba([120, 96, 230], 0.038));
-      haloGradient.addColorStop(1, rgba([80, 80, 220], 0));
+      haloGradient.addColorStop(0, glowColor([168, 208, 255], 0.13));
+      haloGradient.addColorStop(0.42, glowColor([96, 142, 255], 0.09));
+      haloGradient.addColorStop(0.75, glowColor([120, 96, 230], 0.038));
+      haloGradient.addColorStop(1, glowColor([80, 80, 220], 0));
     }
     ctx.save();
     ctx.translate(cx + dx, cy + dy);
@@ -946,12 +1024,13 @@ export function createFlower() {
       radius *
       (1.5 + 0.04 * Math.sin(time * 0.8) + 0.086 * rBass + 0.042 * rPulse);
     const poolH = radius * (0.2 + 0.022 * rIntensity);
-    if (!poolGradient) {
+    if (!poolGradient || poolGradientFilter !== bakeFilter) {
+      poolGradientFilter = bakeFilter;
       poolGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-      poolGradient.addColorStop(0, rgba(ICE, 0.18));
-      poolGradient.addColorStop(0.35, rgba([130, 178, 255], 0.09));
-      poolGradient.addColorStop(0.72, rgba([100, 126, 240], 0.03));
-      poolGradient.addColorStop(1, rgba([100, 126, 240], 0));
+      poolGradient.addColorStop(0, glowColor(ICE, 0.18));
+      poolGradient.addColorStop(0.35, glowColor([130, 178, 255], 0.09));
+      poolGradient.addColorStop(0.72, glowColor([100, 126, 240], 0.03));
+      poolGradient.addColorStop(1, glowColor([100, 126, 240], 0));
     }
     ctx.save();
     ctx.translate(cx + dx, horizon + dy * 0.5);
@@ -965,7 +1044,7 @@ export function createFlower() {
     ctx.restore();
   }
 
-  function drawMotes(ctx, time, pointerX, pointerY, alpha = 1, reactive = null) {
+  function drawMotes(ctx, time, pointerX, pointerY, alpha = 1, reactive = null, bakeFilter = '') {
     if (!motes.length || alpha <= 0.002) return;
     const rOn = Boolean(reactive && reactive.active);
     const rBass = rOn ? reactive.bass : 0;
@@ -973,8 +1052,10 @@ export function createFlower() {
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
     const rPulse = rOn ? reactive.pulse : 0;
-    const glowBoost = 1 + 0.51 * rHigh + 0.21 * rIntensity + 0.25 * rSparkle;
+    const glowBoost =
+      (1 + 0.51 * rHigh + 0.21 * rIntensity + 0.25 * rSparkle) * visualGlow;
     ctx.save();
+    if (bakeFilter) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
     for (const mote of motes) {
       const angle =
@@ -1006,7 +1087,7 @@ export function createFlower() {
         (1 + 0.16 * rHigh + 0.07 * rPulse);
       ctx.globalAlpha = Math.min(1, mote.alpha * twinkle * alpha * glowBoost);
       ctx.drawImage(
-        moteSprite(mote.tint),
+        moteSprite(mote.tint, bakeFilter),
         x - size / 2,
         y - size / 2,
         size,
@@ -1041,7 +1122,19 @@ export function createFlower() {
 
     const dx = pointerX * radius * 0.016;
     const dy = pointerY * radius * 0.012;
-    const cssSize = renderFlower(time, pointerX, pointerY, r, reactive);
+    const bakeFilter = isSceneBakeEnabled() ? getBakeFilters().flower : '';
+    const cssSize = renderFlower(time, pointerX, pointerY, r, reactive, !bakeFilter);
+
+    /* M12-A: with baking enabled, filter the freshly rebuilt bloom once per
+       frame into a persistent scratch canvas and derive the floor reflection
+       from that already-graded image (colour filtering and the alpha mask
+       commute), saving the second full-layer filter pass and the unfiltered
+       mirror composition. */
+    if (bakeFilter) {
+      flowerScratch = bakeCanvasFilterInto(flowerScratch, flowerCanvas, bakeFilter);
+      mirrorScratch = ensureMirrorScratch(flowerScratch.width);
+      buildMirrorCanvas(mirrorScratch.getContext('2d'), flowerScratch);
+    }
 
     const stageAlpha = (full ? 1 : smoothstep(0, 0.22, r)) * fade;
     const mirrorAlpha = (full ? 1 : smoothstep(0.36, 0.86, r)) * fade;
@@ -1053,12 +1146,13 @@ export function createFlower() {
     if (mirrorAlpha > 0.002) {
       /* Reflection first: the complete, mirrored bloom faded into the floor. */
       ctx.save();
+      if (bakeFilter) ctx.filter = 'none';
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = mirrorAlpha;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(
-        mirrorCanvas,
+        bakeFilter ? mirrorScratch : mirrorCanvas,
         cx - cssSize / 2 + dx,
         horizon + dy * 0.5,
         cssSize,
@@ -1068,7 +1162,7 @@ export function createFlower() {
       ctx.globalCompositeOperation = 'screen';
       ctx.globalAlpha = 0.42 * mirrorAlpha;
       ctx.drawImage(
-        mirrorCanvas,
+        bakeFilter ? mirrorScratch : mirrorCanvas,
         cx - cssSize / 2 + dx,
         horizon + dy * 0.5,
         cssSize,
@@ -1079,12 +1173,13 @@ export function createFlower() {
 
     /* The flower itself, crisp and unobscured. */
     ctx.save();
+    if (bakeFilter) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = flowerAlpha;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(
-      flowerCanvas,
+      bakeFilter ? flowerScratch : flowerCanvas,
       cx - cssSize / 2 + dx,
       cy - cssSize / 2 + dy,
       cssSize,
@@ -1092,8 +1187,8 @@ export function createFlower() {
     );
     ctx.restore();
 
-    drawMotes(ctx, time, pointerX, pointerY, motesAlpha, reactive);
+    drawMotes(ctx, time, pointerX, pointerY, motesAlpha, reactive, bakeFilter);
   }
 
-  return { resize, draw };
+  return { resize, setVisualParams, draw };
 }

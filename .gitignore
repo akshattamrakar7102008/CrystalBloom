@@ -11,6 +11,9 @@ Thumbs.db
 *.sublime-project
 *.sublime-workspace
 
+# Local assistant workflow configuration (not required by the app)
+.opencode/
+
 # Logs
 *.log
 npm-debug.log*
@@ -28,6 +31,12 @@ __pycache__/
 dist/
 build/
 out/
+
+# Generated browser-verification output (screenshots, report, fixtures)
+tests/artifacts/
+
+# Local session logs and investigation archives (never committed)
+reports/
 
 # Misc
 .env

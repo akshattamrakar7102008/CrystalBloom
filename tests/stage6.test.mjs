@@ -661,10 +661,10 @@ test('captions are opt-in, cinematic split, screen-reader friendly and synced to
   assert.ok(css.includes('@media (max-width: 360px)'));
   assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'));
 
-  assert.match(html, /css\/controls\.css\?v=18/);
-  assert.match(html, /js\/main\.js\?v=23/);
+  assert.match(html, /css\/controls\.css\?v=21/);
+  assert.match(html, /js\/main\.js\?v=32/);
   const main = readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8');
-  assert.match(main, /controls\.js\?v=21/);
+  assert.match(main, /controls\.js\?v=27/);
   assert.match(controls, /lyrics\.js\?v=17/);
 });
 

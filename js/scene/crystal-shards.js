@@ -1,7 +1,13 @@
 import { clamp, createRng } from '../core/random.js?v=9';
-import { AWAKENING } from './awakening.js?v=9';
-import { COLORS, rgba } from './palette.js?v=9';
-import { dotSprite, glowSprite, starSprite } from './sprites.js?v=9';
+import { AWAKENING } from './awakening.js?v=12';
+import { COLORS, rgba, warmRgb } from './palette.js?v=10';
+import {
+  bakeCanvasFilter,
+  getBakeFilters,
+  gradeRgba,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
+import { dotSprite, glowSprite, starSprite } from './sprites.js?v=12';
 
 const TAU = Math.PI * 2;
 
@@ -147,6 +153,28 @@ function snowflakeSprite(variant, tintName) {
   ctx.fill();
 
   flakeCache.set(key, canvas);
+  return canvas;
+}
+
+/* M12-A: filtered snowflake variants, kept per filter generation. */
+const flakeVariantGenerations = new Map();
+
+function filteredFlakeSprite(variant, tintName, filter) {
+  if (!filter) return snowflakeSprite(variant, tintName);
+  let keys = flakeVariantGenerations.get(filter);
+  if (!keys) {
+    keys = new Map();
+    flakeVariantGenerations.set(filter, keys);
+    while (flakeVariantGenerations.size > 6) {
+      flakeVariantGenerations.delete(flakeVariantGenerations.keys().next().value);
+    }
+  }
+  const key = `${variant}:${tintName}`;
+  let canvas = keys.get(key);
+  if (!canvas) {
+    canvas = bakeCanvasFilter(snowflakeSprite(variant, tintName), filter);
+    keys.set(key, canvas);
+  }
   return canvas;
 }
 
@@ -491,6 +519,64 @@ const SEED_DIAMOND = Object.freeze({
   rim: rgba([255, 236, 204], 0.9),
 });
 
+/* M12-A: JS colour-matrix graded facet ramps (solid strokes/fills only). */
+const RGBA_CSS = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)$/;
+const gradedRampGenerations = new Map();
+
+function gradeRamp(ramp, filter) {
+  const out = new Array(16);
+  for (let i = 0; i < 16; i += 1) {
+    const match = RGBA_CSS.exec(ramp[i]);
+    out[i] = gradeRgba(
+      filter,
+      [Number(match[1]), Number(match[2]), Number(match[3])],
+      Number(match[4]),
+    );
+  }
+  return Object.freeze(out);
+}
+
+const NEUTRAL_RAMP_SET = Object.freeze({
+  facets: FACET_RAMPS,
+  backFill: BACK_FILL_RAMP,
+  backEdge: BACK_EDGE_RAMP,
+  seedFill: SEED_DIAMOND.fill,
+  seedRim: SEED_DIAMOND.rim,
+  sliverWhite: rgba(COLORS.white, 1),
+  sliverCyan: rgba(COLORS.cyan, 1),
+  sliverLavender: rgba(COLORS.lavender, 1),
+});
+
+function rampsForFilter(filter) {
+  if (!filter) return NEUTRAL_RAMP_SET;
+  let set = gradedRampGenerations.get(filter);
+  if (set) return set;
+  const gradedFacets = {};
+  for (const tintName of Object.keys(FACET_RAMPS)) {
+    const src = FACET_RAMPS[tintName];
+    gradedFacets[tintName] = Object.freeze({
+      fill: gradeRamp(src.fill, filter),
+      edge: gradeRamp(src.edge, filter),
+      glow: gradeRamp(src.glow, filter),
+    });
+  }
+  set = Object.freeze({
+    facets: Object.freeze(gradedFacets),
+    backFill: gradeRamp(BACK_FILL_RAMP, filter),
+    backEdge: gradeRamp(BACK_EDGE_RAMP, filter),
+    seedFill: gradeRgba(filter, [255, 206, 154], 0.86),
+    seedRim: gradeRgba(filter, [255, 236, 204], 0.9),
+    sliverWhite: gradeRgba(filter, COLORS.white, 1),
+    sliverCyan: gradeRgba(filter, COLORS.cyan, 1),
+    sliverLavender: gradeRgba(filter, COLORS.lavender, 1),
+  });
+  gradedRampGenerations.set(filter, set);
+  while (gradedRampGenerations.size > 6) {
+    gradedRampGenerations.delete(gradedRampGenerations.keys().next().value);
+  }
+  return set;
+}
+
 export function createCrystalShards() {
   let width = 0;
   let height = 0;
@@ -501,25 +587,58 @@ export function createCrystalShards() {
   let dust = [];
 
   let styleCtx = null;
+  let styleWarmth = 1;
   let coreGradient = null;
   let coreHotGradient = null;
+  /* M11-B: derived visual settings; neutral at glow 1, warmth 1. */
+  let visualGlow = 1;
+  let visualWarmth = 1;
+  /* M12-A: active colour filter during a baked pass (empty when neutral). */
+  let activeBake = '';
+
+  function resolveParticleSprite(o) {
+    if (!activeBake) return o.sprite;
+    if (o.spriteFilter === activeBake) return o.spriteBaked;
+    let baked;
+    if (o.spriteKind === 'flake') {
+      baked = filteredFlakeSprite(o.spriteVariant, o.spriteTint, activeBake);
+    } else if (o.spriteKind === 'star') {
+      baked = starSprite(o.spriteTint, activeBake);
+    } else {
+      baked = dotSprite(o.spriteTint, activeBake);
+    }
+    o.spriteFilter = activeBake;
+    o.spriteBaked = baked;
+    return baked;
+  }
+
+  function setVisualParams(params) {
+    const nextGlow = params.flower.glow;
+    const nextWarmth = params.flower.coreWarmth;
+    const changed = nextGlow !== visualGlow || nextWarmth !== visualWarmth;
+    visualGlow = nextGlow;
+    visualWarmth = nextWarmth;
+    return changed;
+  }
 
   function ensureCoreStyles(ctx) {
-    if (styleCtx === ctx) return;
+    if (styleCtx === ctx && styleWarmth === visualWarmth) return;
     styleCtx = ctx;
+    styleWarmth = visualWarmth;
+    const warmth = visualWarmth;
 
     coreGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.62);
-    coreGradient.addColorStop(0, rgba([255, 232, 196], 0.62));
-    coreGradient.addColorStop(0.16, rgba(COLORS.warm, 0.7));
-    coreGradient.addColorStop(0.36, rgba(COLORS.amber, 0.66));
-    coreGradient.addColorStop(0.56, rgba([255, 156, 126], 0.36));
+    coreGradient.addColorStop(0, rgba(warmRgb([255, 232, 196], warmth), 0.62));
+    coreGradient.addColorStop(0.16, rgba(warmRgb(COLORS.warm, warmth), 0.7));
+    coreGradient.addColorStop(0.36, rgba(warmRgb(COLORS.amber, warmth), 0.66));
+    coreGradient.addColorStop(0.56, rgba(warmRgb([255, 156, 126], warmth), 0.36));
     coreGradient.addColorStop(0.76, rgba(COLORS.blue, 0.08));
     coreGradient.addColorStop(1, rgba(COLORS.blue, 0));
 
     coreHotGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.28);
-    coreHotGradient.addColorStop(0, rgba([255, 240, 212], 0.8));
-    coreHotGradient.addColorStop(0.32, rgba(COLORS.warm, 0.66));
-    coreHotGradient.addColorStop(0.66, rgba(COLORS.amber, 0.36));
+    coreHotGradient.addColorStop(0, rgba(warmRgb([255, 240, 212], warmth), 0.8));
+    coreHotGradient.addColorStop(0.32, rgba(warmRgb(COLORS.warm, warmth), 0.66));
+    coreHotGradient.addColorStop(0.66, rgba(warmRgb(COLORS.amber, warmth), 0.36));
     coreHotGradient.addColorStop(1, rgba(COLORS.amber, 0));
   }
 
@@ -554,6 +673,9 @@ export function createCrystalShards() {
         anchorIndex,
         kind,
         sprite,
+        spriteKind: kind === 'flake' ? 'flake' : kind === 'star' ? 'star' : 'dot',
+        spriteTint: kind === 'flake' ? tintName : tint,
+        spriteVariant: variant,
         orbit: (small ? 1.22 : 1.12) + rng() * 0.64,
         flatten: 0.42 + rng() * 0.36,
         tilt: (rng() - 0.5) * 0.95,
@@ -598,8 +720,12 @@ export function createCrystalShards() {
       const tint = pickFrom(rng, ['white', 'ice', 'ice', 'blue', 'lavender']);
       let sprite;
       let size;
+      let spriteTint = tint;
+      let spriteVariant = 0;
       if (kind === 'flake') {
-        sprite = snowflakeSprite(rng() < 0.36 ? 1 : 0, pickFrom(rng, ['white', 'ice', 'blue']));
+        spriteVariant = rng() < 0.36 ? 1 : 0;
+        spriteTint = pickFrom(rng, ['white', 'ice', 'blue']);
+        sprite = snowflakeSprite(spriteVariant, spriteTint);
         size = (12 + rng() * 7) * layout.unit;
       } else if (kind === 'star') {
         sprite = starSprite(tint);
@@ -613,6 +739,9 @@ export function createCrystalShards() {
         anchorIndex,
         kind,
         sprite,
+        spriteKind: kind === 'flake' ? 'flake' : kind === 'star' ? 'star' : 'dot',
+        spriteTint,
+        spriteVariant,
         angle: rng() * TAU,
         dist: 1.5 + rng() * 1.75,
         drift: (0.012 + rng() * 0.035) * (rng() < 0.3 ? -1 : 1),
@@ -650,11 +779,16 @@ export function createCrystalShards() {
       ]);
       let sprite;
       let size;
+      let spriteTint = tint;
+      let spriteVariant = 0;
       if (kind === 'flake') {
-        sprite = snowflakeSprite(rng() < 0.35 ? 1 : 0, pickFrom(rng, ['white', 'ice', 'blue']));
+        spriteVariant = rng() < 0.35 ? 1 : 0;
+        spriteTint = pickFrom(rng, ['white', 'ice', 'blue']);
+        sprite = snowflakeSprite(spriteVariant, spriteTint);
         size = (11 + rng() * 6) * layout.unit;
       } else if (kind === 'star') {
-        sprite = starSprite(pickFrom(rng, ['white', 'white', 'ice', 'rose']));
+        spriteTint = pickFrom(rng, ['white', 'white', 'ice', 'rose']);
+        sprite = starSprite(spriteTint);
         size = (12 + rng() * 8) * layout.unit;
       } else {
         sprite = dotSprite(tint);
@@ -665,6 +799,9 @@ export function createCrystalShards() {
         anchorIndex,
         kind,
         sprite,
+        spriteKind: kind === 'flake' ? 'flake' : kind === 'star' ? 'star' : 'dot',
+        spriteTint,
+        spriteVariant,
         front: rng() < 0.24,
         startAngle: rng() * TAU,
         startDist: 1.85 + rng() * 2.45,
@@ -775,7 +912,8 @@ export function createCrystalShards() {
       faceOrder[j + 1] = index;
     }
 
-    const ramp = FACET_RAMPS[spec.tint];
+    const rampSet = rampsForFilter(activeBake);
+    const ramp = rampSet.facets[spec.tint];
     for (let pass = 0; pass < FACE_COUNT; pass += 1) {
       const face = faces[faceOrder[pass]];
       const fLocal = clamp((local - face.delay) / (1 - face.delay), 0, 1);
@@ -842,11 +980,11 @@ export function createCrystalShards() {
         }
       } else {
         ctx.globalAlpha = fa * shardAlpha * 0.68;
-        ctx.fillStyle = BACK_FILL_RAMP[level];
+        ctx.fillStyle = rampSet.backFill[level];
         ctx.fill();
 
         ctx.lineWidth = hair * 0.8;
-        ctx.strokeStyle = BACK_EDGE_RAMP[level];
+        ctx.strokeStyle = rampSet.backEdge[level];
         ctx.globalAlpha = fa * shardAlpha * 0.62;
         ctx.stroke();
       }
@@ -876,8 +1014,10 @@ export function createCrystalShards() {
     const rHigh = rOn ? reactive.high : 0;
     const rSparkle = rOn ? reactive.sparkle : 0;
     const rIntensity = rOn ? reactive.intensity : 0;
+    const rampSet = rampsForFilter(activeBake);
     const facetLift = 1 + 0.19 * rMid + 0.11 * rIntensity + 0.055 * rBass;
-    const glowLift = 1 + 0.36 * rMid + 0.27 * rBass + 0.23 * rIntensity;
+    const glowLift =
+      (1 + 0.36 * rMid + 0.27 * rBass + 0.23 * rIntensity) * visualGlow;
 
     ctx.save();
     ctx.translate(0, opts.rise);
@@ -898,6 +1038,7 @@ export function createCrystalShards() {
       ctx.translate(anchor.coreOffsetX, anchor.coreOffsetY);
       ctx.scale(coreScale, coreScale);
       ctx.globalCompositeOperation = 'lighter';
+      if (activeBake) ctx.filter = activeBake;
 
       ctx.globalAlpha =
         clamp(
@@ -920,6 +1061,7 @@ export function createCrystalShards() {
       ctx.beginPath();
       ctx.arc(0, 0, 0.28, 0, TAU);
       ctx.fill();
+      if (activeBake) ctx.filter = 'none';
       ctx.restore();
     }
 
@@ -943,7 +1085,7 @@ export function createCrystalShards() {
 
       const sliverLift = 1 + 0.56 * rMid + 0.25 * rHigh + 0.17 * rIntensity;
       ctx.globalAlpha = Math.min(1, innerAppear * (0.13 + 0.09 * shimmer) * alpha * sliverLift);
-      ctx.fillStyle = rgba(COLORS.white, 1);
+      ctx.fillStyle = rampSet.sliverWhite;
       ctx.beginPath();
       ctx.moveTo(-0.02, -0.7);
       ctx.lineTo(-0.19, -0.27);
@@ -956,7 +1098,7 @@ export function createCrystalShards() {
         1,
         innerAppear * (0.09 + 0.08 * (1 - shimmer)) * alpha * sliverLift,
       );
-      ctx.fillStyle = rgba(COLORS.cyan, 1);
+      ctx.fillStyle = rampSet.sliverCyan;
       ctx.beginPath();
       ctx.moveTo(0.1, 0.3);
       ctx.lineTo(0.24, 0.05);
@@ -973,7 +1115,7 @@ export function createCrystalShards() {
           alpha *
           sliverLift,
       );
-      ctx.fillStyle = rgba(COLORS.lavender, 1);
+      ctx.fillStyle = rampSet.sliverLavender;
       ctx.beginPath();
       ctx.moveTo(-0.36, -0.04);
       ctx.lineTo(-0.12, -0.22);
@@ -996,10 +1138,12 @@ export function createCrystalShards() {
           0,
           1,
         ) * alpha;
+      if (activeBake) ctx.filter = activeBake;
       ctx.fillStyle = coreHotGradient;
       ctx.beginPath();
       ctx.arc(0, 0, 0.28, 0, TAU);
       ctx.fill();
+      if (activeBake) ctx.filter = 'none';
       ctx.restore();
 
       ctx.save();
@@ -1007,7 +1151,7 @@ export function createCrystalShards() {
       ctx.scale(coreScale * 1.02, coreScale * 1.02);
       ctx.globalCompositeOperation = 'screen';
       ctx.globalAlpha = coreAppear * (0.72 + 0.18 * pulse) * alpha;
-      ctx.fillStyle = SEED_DIAMOND.fill;
+      ctx.fillStyle = rampSet.seedFill;
       ctx.beginPath();
       ctx.moveTo(0, -0.22);
       ctx.lineTo(0.095, 0.01);
@@ -1016,7 +1160,7 @@ export function createCrystalShards() {
       ctx.closePath();
       ctx.fill();
       ctx.lineWidth = hair * 1.2;
-      ctx.strokeStyle = SEED_DIAMOND.rim;
+      ctx.strokeStyle = rampSet.seedRim;
       ctx.stroke();
       ctx.restore();
     }
@@ -1050,7 +1194,7 @@ export function createCrystalShards() {
           alpha *
           (1 + 0.34 * rSparkle + 0.21 * rIntensity),
       );
-      ctx.drawImage(starSprite('white'), gx - gs / 2, gy - gs / 2, gs, gs);
+      ctx.drawImage(starSprite('white', activeBake), gx - gs / 2, gy - gs / 2, gs, gs);
       ctx.restore();
     }
 
@@ -1172,7 +1316,7 @@ export function createCrystalShards() {
       drawOrbiterSprite(
         ctx,
         o.kind,
-        o.sprite,
+        resolveParticleSprite(o),
         x,
         y,
         size,
@@ -1208,7 +1352,7 @@ export function createCrystalShards() {
       drawOrbiterSprite(
         ctx,
         o.kind,
-        o.sprite,
+        resolveParticleSprite(o),
         x,
         y,
         size,
@@ -1237,9 +1381,10 @@ export function createCrystalShards() {
     const r = anchor.radius * scale;
     if (r <= 0.5) return;
     const rOn = Boolean(reactive && reactive.active);
-    const haloLift = rOn
-      ? 1 + 0.42 * reactive.intensity + 0.28 * reactive.mid + 0.16 * reactive.bass
-      : 1;
+    const haloLift =
+      (rOn
+        ? 1 + 0.42 * reactive.intensity + 0.28 * reactive.mid + 0.16 * reactive.bass
+        : 1) * visualGlow;
     const haloSize = 1 + (rOn ? 0.05 * reactive.bass + 0.03 * reactive.pulse : 0);
     const pulse = 0.86 + 0.14 * Math.sin(time * 1.15 + anchor.phase);
     const iceSize = r * 3.25 * haloSize;
@@ -1248,14 +1393,14 @@ export function createCrystalShards() {
       0,
       1,
     );
-    ctx.drawImage(glowSprite('ice'), x - iceSize / 2, y - iceSize / 2, iceSize, iceSize);
+    ctx.drawImage(glowSprite('ice', activeBake), x - iceSize / 2, y - iceSize / 2, iceSize, iceSize);
     const warmSize = r * 1.95 * haloSize;
     ctx.globalAlpha = clamp(
       alpha * (0.085 * pulse + 0.085 * coreBoost) * haloLift,
       0,
       1,
     );
-    ctx.drawImage(glowSprite('warm'), x - warmSize / 2, y - warmSize / 2, warmSize, warmSize);
+    ctx.drawImage(glowSprite('warm', activeBake), x - warmSize / 2, y - warmSize / 2, warmSize, warmSize);
   }
 
   function drawFormationOrbiters(ctx, index, wantFront, time, cx, cy, scale, alpha) {
@@ -1290,7 +1435,7 @@ export function createCrystalShards() {
       drawOrbiterSprite(
         ctx,
         o.kind,
-        o.sprite,
+        resolveParticleSprite(o),
         x,
         y,
         size,
@@ -1325,7 +1470,7 @@ export function createCrystalShards() {
       drawOrbiterSprite(
         ctx,
         o.kind,
-        o.sprite,
+        resolveParticleSprite(o),
         x,
         y,
         size,
@@ -1346,7 +1491,9 @@ export function createCrystalShards() {
     const scale = options.scale ?? 1;
     const coreBoost = options.coreBoost ?? 0;
 
+    activeBake = isSceneBakeEnabled() ? getBakeFilters().flower : '';
     ctx.save();
+    if (activeBake) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -1356,6 +1503,7 @@ export function createCrystalShards() {
       drawFormationAmbient(ctx, index, false, time, x, y, scale, alpha);
     }
     ctx.restore();
+    activeBake = '';
   }
 
   function drawFormationFront(ctx, time, id, options = {}) {
@@ -1371,7 +1519,9 @@ export function createCrystalShards() {
     const coreBoost = options.coreBoost ?? 0;
     const hair = clamp(0.95 / Math.max(24, anchor.radius * scale), 0.0052, 0.012);
 
+    activeBake = isSceneBakeEnabled() ? getBakeFilters().flower : '';
     ctx.save();
+    if (activeBake) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'source-over';
     ctx.translate(x, y);
     paintCrystalBody(ctx, anchor, time, {
@@ -1389,6 +1539,7 @@ export function createCrystalShards() {
 
     if (options.orbiters !== false) {
       ctx.save();
+      if (activeBake) ctx.filter = 'none';
       ctx.globalCompositeOperation = 'lighter';
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -1396,6 +1547,7 @@ export function createCrystalShards() {
       drawFormationAmbient(ctx, index, true, time, x, y, scale, alpha);
       ctx.restore();
     }
+    activeBake = '';
   }
 
   /* ------------------------ Gathering star-dust --------------------- */
@@ -1431,7 +1583,7 @@ export function createCrystalShards() {
       drawOrbiterSprite(
         ctx,
         p.kind,
-        p.sprite,
+        resolveParticleSprite(p),
         x,
         y,
         size,
@@ -1460,11 +1612,14 @@ export function createCrystalShards() {
     const py = reduceMotion ? 0 : clamp(pointerY, -1, 1);
     const state = evaluate(t);
     const rOn = Boolean(reactive && reactive.active);
-    const haloBase = rOn
-      ? 1 + 0.47 * reactive.intensity + 0.32 * reactive.mid + 0.18 * reactive.bass
-      : 1;
+    const haloBase =
+      (rOn
+        ? 1 + 0.47 * reactive.intensity + 0.32 * reactive.mid + 0.18 * reactive.bass
+        : 1) * visualGlow;
 
+    activeBake = isSceneBakeEnabled() ? getBakeFilters().flower : '';
     ctx.save();
+    if (activeBake) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -1488,7 +1643,7 @@ export function createCrystalShards() {
         1,
       );
       ctx.drawImage(
-        glowSprite('ice'),
+        glowSprite('ice', activeBake),
         SCREEN_CENTER.x - iceSize / 2,
         SCREEN_CENTER.y - iceSize / 2,
         iceSize,
@@ -1502,7 +1657,7 @@ export function createCrystalShards() {
         1,
       );
       ctx.drawImage(
-        glowSprite('warm'),
+        glowSprite('warm', activeBake),
         SCREEN_CENTER.x - warmSize / 2,
         SCREEN_CENTER.y - warmSize / 2,
         warmSize,
@@ -1514,6 +1669,7 @@ export function createCrystalShards() {
     drawOrbiters(ctx, false, t, state, px, py);
     drawAmbient(ctx, false, t, state, px, py);
     ctx.restore();
+    activeBake = '';
   }
 
   function drawFront(
@@ -1533,6 +1689,7 @@ export function createCrystalShards() {
     const py = reduceMotion ? 0 : clamp(pointerY, -1, 1);
     const state = evaluate(t);
     ensureCoreStyles(ctx);
+    activeBake = isSceneBakeEnabled() ? getBakeFilters().flower : '';
 
     for (let i = 0; i < anchors.length; i += 1) {
       const anchor = anchors[i];
@@ -1544,6 +1701,7 @@ export function createCrystalShards() {
       const hair = clamp(0.95 / anchor.radius, 0.0052, 0.012);
 
       ctx.save();
+      if (activeBake) ctx.filter = 'none';
       ctx.globalCompositeOperation = 'source-over';
       drawCrystal(ctx, anchor, reveal, t, px, py, state.drift, hair, boost, reactive);
       ctx.restore();
@@ -1554,6 +1712,7 @@ export function createCrystalShards() {
       /* A few extra high-band sparkles around the crystals; deterministic
          twinkle only, never random flashing. */
       ctx.save();
+      if (activeBake) ctx.filter = 'none';
       ctx.globalCompositeOperation = 'lighter';
       ctx.imageSmoothingEnabled = true;
       for (let i = 0; i < anchors.length; i += 1) {
@@ -1572,7 +1731,7 @@ export function createCrystalShards() {
           const size = anchor.radius * (0.068 + 0.04 * tw + 0.022 * k);
           ctx.globalAlpha = Math.min(0.85, 0.57 * lift);
           ctx.drawImage(
-            starSprite('white'),
+            starSprite('white', activeBake),
             sx - size * 0.5,
             sy - size * 0.5,
             size,
@@ -1584,6 +1743,7 @@ export function createCrystalShards() {
     }
 
     ctx.save();
+    if (activeBake) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -1591,6 +1751,7 @@ export function createCrystalShards() {
     drawOrbiters(ctx, true, t, state, px, py);
     drawAmbient(ctx, true, t, state, px, py);
     ctx.restore();
+    activeBake = '';
   }
 
   /* ------------------------- Public state --------------------------- */
@@ -1692,6 +1853,7 @@ export function createCrystalShards() {
 
   return {
     resize,
+    setVisualParams,
     drawBack,
     drawFront,
     drawFormationBack,

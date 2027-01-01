@@ -1,5 +1,10 @@
 import { clamp } from '../core/random.js?v=9';
-import { rgba } from './palette.js?v=9';
+import { rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const TAU = Math.PI * 2;
 const OVERSCAN = 1.14;
@@ -116,6 +121,28 @@ export function createNebula() {
   let unit = 1;
   let sheets = [];
 
+  /* M12-A: pre-filtered sheet variants; rebaked only when the preset grade
+     or the resize generation changes, never per frame. */
+  let bakedSheets = [];
+  let bakedTargets = [];
+  let bakedFilter = null;
+  let bakedSource = null;
+
+  function ensureBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === bakedFilter && bakedSource === sheets) return;
+    bakedFilter = filter;
+    bakedSource = sheets;
+    if (!filter) {
+      bakedSheets = sheets.map((sheet) => sheet.canvas);
+      return;
+    }
+    for (let i = 0; i < sheets.length; i += 1) {
+      bakedTargets[i] = bakeCanvasFilterInto(bakedTargets[i], sheets[i].canvas, filter);
+    }
+    bakedSheets = bakedTargets.slice(0, sheets.length);
+  }
+
   function resize(nextWidth, nextHeight) {
     width = nextWidth;
     height = nextHeight;
@@ -129,11 +156,16 @@ export function createNebula() {
   function draw(ctx, time, pointerX, pointerY, alpha = 1) {
     if (!sheets.length || alpha <= 0.001) return;
 
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureBaked();
+
     ctx.save();
+    if (baking) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'screen';
     ctx.imageSmoothingEnabled = true;
 
-    for (const sheet of sheets) {
+    for (let sheetIndex = 0; sheetIndex < sheets.length; sheetIndex += 1) {
+      const sheet = sheets[sheetIndex];
       const driftX =
         Math.sin(time * sheet.speedX + sheet.phase) * sheet.ampX * unit +
         Math.sin(time * sheet.speedX * 0.47 + sheet.phase * 1.9) * sheet.ampX * 0.4 * unit +
@@ -153,7 +185,7 @@ export function createNebula() {
 
       const breathe = 0.5 + 0.5 * Math.sin(time * sheet.pulseSpeed + sheet.pulsePhase);
       ctx.globalAlpha = sheet.alpha * (sheet.pulseMin + (1 - sheet.pulseMin) * breathe) * clamp(alpha, 0, 1);
-      ctx.drawImage(sheet.canvas, x, y, drawW, drawH);
+      ctx.drawImage(baking ? bakedSheets[sheetIndex] : sheet.canvas, x, y, drawW, drawH);
     }
 
     ctx.restore();

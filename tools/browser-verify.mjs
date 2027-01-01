@@ -30,7 +30,7 @@ const CHROME_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ].filter(Boolean);
-const MAIN_MODULE = '/js/main.js?v=23';
+const MAIN_MODULE = '/js/main.js?v=32';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -47,6 +47,7 @@ const MIME = {
 const results = [];
 const pageErrors = [];
 const consoleWarnings = [];
+const networkFailures = [];
 const screenshots = [];
 function record(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: String(detail) });
@@ -570,7 +571,7 @@ const HELPERS_SOURCE = `(() => {
     total: 0,
     async boot() {
       this.m = await import('${MAIN_MODULE}');
-      const mod = await import('/js/ui/scenes.js?v=14');
+      const mod = await import('/js/ui/scenes.js?v=17');
       this.scenes = mod.SCENES;
       this.total = mod.TIMELINE_DURATION;
       return Boolean(this.m.music && this.m.controls);
@@ -620,6 +621,19 @@ const HELPERS_SOURCE = `(() => {
       if (!el) return false;
       el.value = String(value);
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    setRangeInput(sel, value) {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      el.value = String(value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    },
+    commitRange(sel) {
+      const el = document.querySelector(sel);
+      if (!el) return false;
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     },
@@ -697,7 +711,19 @@ async function main() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
+    await cdp.send('Network.enable');
     await cdp.send('Performance.enable');
+    cdp.on('Network.responseReceived', (params) => {
+      const response = params.response || {};
+      if (!response.url || /^(?:data:|blob:)/.test(response.url)) return;
+      if (response.status >= 400) {
+        networkFailures.push(`HTTP ${response.status} ${params.type || ''} ${response.url}`);
+      }
+    });
+    cdp.on('Network.loadingFailed', (params) => {
+      if (params.canceled || params.type === 'Media' || /ERR_ABORTED/.test(params.errorText || '')) return;
+      networkFailures.push(`${params.type || 'resource'}: ${params.errorText || 'failed'}`);
+    });
     const instrumentationId = (
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
         source: createInstrumentationSource(),
@@ -745,6 +771,23 @@ async function main() {
         await session.click('[data-action="music-toggle"]');
       }
       await session.waitBrief((x) => x.playing === false, 5000, 'music paused');
+    };
+    const pressKey = async (key, code, vk) => {
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key,
+        code,
+        windowsVirtualKeyCode: vk,
+        nativeVirtualKeyCode: vk,
+      });
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key,
+        code,
+        windowsVirtualKeyCode: vk,
+        nativeVirtualKeyCode: vk,
+      });
+      await delay(80);
     };
 
     /* ================================================================== */
@@ -1315,8 +1358,534 @@ async function main() {
     await delay(300);
     await closePanel();
 
+    /* ------------------------------------------------------------------ */
+    /*  Phase 3f - M11-C visual customization UI, sync and persistence    */
+    /* ------------------------------------------------------------------ */
+    console.log('\n=== Phase 3f: visual customization UI, presets and persistence ===');
+    await session.setViewport(1440, 900, false, 1);
+    await delay(300);
+    await setReactiveState({ preset: 'subtle', intensity: 45, enabled: false });
+    await session.evaluate('window.__cb.m.controls.pause()');
+    await session.evaluate('window.__cb.m.controls.seek(41.5)');
+    await delay(120);
+    // Reset visual settings to neutral M10 baseline (crystal-paradise) so the
+    // baseline capture is consistent regardless of prior visual state.
+    await session.evaluate('window.__cb.m.controls.resetVisualSettings()');
+    const reactiveRaw = await session.evaluate("localStorage.getItem('crystalbloom.audioReactive.v1')");
+    const visualProof = { presets: {} };
+    const visualBaselineMetrics = await proofMetrics(true);
+    visualProof.baseline = visualBaselineMetrics;
+    check('M11-C starts on the neutral M10 baseline while reactive is disabled', Math.abs(visualBaselineMetrics.meanLuma - proof.desktop.disabled.meanLuma) <= 0.1, JSON.stringify({ baseline: visualBaselineMetrics, m10: proof.desktop.disabled }));
+
+    await openPanel();
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await delay(150);
+    const visualStructure = await session.evaluate(`(() => {
+      const root = document.querySelector('[data-cinema]');
+      const visual = root.querySelector('[data-visual]');
+      const reactive = root.querySelector('[data-reactive]');
+      const music = root.querySelector('[data-music]');
+      const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const presetButtons = [...visual.querySelectorAll('[data-visual-preset]')];
+      const ranges = [...visual.querySelectorAll('[data-visual-field]')].filter((el) => el.type === 'range');
+      const values = [...visual.querySelectorAll('[data-visual-value]')];
+      const groups = [...visual.querySelectorAll('[data-visual-group]')];
+      const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
+      const panelRect = document.querySelector('#cinema-panel').getBoundingClientRect();
+      const visualRect = visual.getBoundingClientRect();
+      return {
+        orderOk: before(visual, reactive) && before(reactive, music),
+        role: visual.getAttribute('role'),
+        labelText: (document.getElementById(visual.getAttribute('aria-labelledby'))?.textContent || '').trim(),
+        presetIds: presetButtons.map((b) => b.dataset.visualPreset),
+        presetLabelsPresent: presetButtons.every((b) => (b.getAttribute('aria-label') || '').trim().length > 10),
+        groupKeys: groups.map((g) => g.dataset.visualGroup),
+        groupOpen: groups.map((g) => g.open),
+        rangeCount: ranges.length,
+        outputCount: values.length,
+        everyRangeLabelled: ranges.every((el) => (el.getAttribute('aria-label') || '').trim() && el.labels && el.labels.length === 1 && document.querySelector('label[for="' + el.id + '"]')),
+        everyRangeDescribed: ranges.every((el) => (el.getAttribute('aria-valuetext') || '').trim() && document.getElementById(el.getAttribute('aria-describedby'))),
+        everyOutputLinked: values.every((o) => o.getAttribute('for') && document.getElementById(o.getAttribute('for'))),
+        defaultsMatchInputs: ranges.every((el) => {
+          const [groupKey, fieldKey] = el.dataset.visualField.split('.');
+          return el.value === String(window.__cb.m.DEFAULT_VISUAL_SETTINGS[groupKey][fieldKey]);
+        }),
+        badge: visual.querySelector('[data-visual-active]')?.textContent.trim(),
+        datasetPreset: visual.dataset.preset,
+        customClass: visual.classList.contains('is-custom'),
+        saveText: visual.querySelector('[data-action="visual-save"]')?.textContent.trim(),
+        restoreText: visual.querySelector('[data-action="visual-restore"]')?.textContent.trim(),
+        resetText: visual.querySelector('[data-action="visual-reset"]')?.textContent.trim(),
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]')?.disabled,
+        statusRole: visual.querySelector('[data-visual-status]')?.getAttribute('role'),
+        statusLive: visual.querySelector('[data-visual-status]')?.getAttribute('aria-live'),
+        statusHidden: visual.querySelector('[data-visual-status]')?.hidden,
+        duplicateIds: ids.filter((id, i) => ids.indexOf(id) !== i),
+        presetGroupLabel: (document.getElementById(visual.querySelector('.cinema-visual__presets')?.getAttribute('aria-labelledby'))?.textContent || '').trim(),
+        gridColumns: getComputedStyle(visual.querySelector('.cinema-visual__preset-grid')).gridTemplateColumns.split(' ').length,
+        groupColumns: getComputedStyle(visual.querySelector('.cinema-visual__groups')).gridTemplateColumns.split(' ').length,
+        actionDirection: getComputedStyle(visual.querySelector('.cinema-visual__actions')).flexDirection,
+        panelFits: visualRect.left >= panelRect.left - 1 && visualRect.right <= panelRect.right + 1,
+        visualOverflowX: visual.scrollWidth - visual.clientWidth,
+        nodeCount: document.querySelectorAll('*').length,
+      };
+    })()`);
+    const visualNodeCount = visualStructure.nodeCount;
+    check('visual settings panel sits before reactive and music controls with four presets and four groups', visualStructure.orderOk && visualStructure.presetIds.join(',') === 'cosmic-dream,crystal-paradise,frozen-aurora,celestial-night' && visualStructure.groupKeys.join(',') === 'environment,flower,particles,effects' && visualStructure.rangeCount === 16 && visualStructure.outputCount === 16 && visualStructure.presetLabelsPresent, JSON.stringify({ orderOk: visualStructure.orderOk, presets: visualStructure.presetIds, groups: visualStructure.groupKeys, ranges: visualStructure.rangeCount }));
+    check('visual panel opens on Crystal Paradise with accessible sliders, groups and feedback', visualStructure.role === 'group' && /Visual settings/i.test(visualStructure.labelText) && visualStructure.presetGroupLabel === 'Preset' && visualStructure.groupOpen[0] === true && visualStructure.groupOpen.slice(1).every((v) => v === false) && visualStructure.defaultsMatchInputs && visualStructure.everyRangeLabelled && visualStructure.everyRangeDescribed && visualStructure.everyOutputLinked && visualStructure.badge === 'Crystal Paradise' && visualStructure.datasetPreset === 'crystal-paradise' && visualStructure.customClass === false && visualStructure.saveText === 'Save custom configuration' && visualStructure.restoreText === 'Restore saved configuration' && visualStructure.resetText === 'Reset to original defaults' && visualStructure.restoreDisabled === true && visualStructure.statusRole === 'status' && visualStructure.statusLive === 'polite' && visualStructure.statusHidden === true && visualStructure.duplicateIds.length === 0, JSON.stringify({ label: visualStructure.labelText, badge: visualStructure.badge, open: visualStructure.groupOpen, restoreDisabled: visualStructure.restoreDisabled, duplicateIds: visualStructure.duplicateIds }));
+    check('visual panel desktop layout uses four preset columns, two group columns and fits the panel', visualStructure.gridColumns === 4 && visualStructure.groupColumns === 2 && visualStructure.actionDirection === 'row' && visualStructure.panelFits && visualStructure.visualOverflowX <= 1, JSON.stringify({ gridColumns: visualStructure.gridColumns, groupColumns: visualStructure.groupColumns, actionDirection: visualStructure.actionDirection, panelFits: visualStructure.panelFits, overflowX: visualStructure.visualOverflowX }));
+    await shot('visual-panel-default.png');
+
+    await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    await pressKey('Enter', 'Enter', 13);
+    await delay(140);
+    const keyboardSelect = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const active = document.activeElement;
+      return {
+        activePreset: active && active.dataset ? active.dataset.visualPreset : '',
+        preset: visual.dataset.preset,
+        pressed: visual.querySelector('[data-visual-preset="cosmic-dream"]').getAttribute('aria-pressed'),
+        status: visual.querySelector('[data-visual-status]').textContent.trim(),
+      };
+    })()`);
+    check('keyboard Enter activates a focused visual preset with accessible state', keyboardSelect.activePreset === 'cosmic-dream' && keyboardSelect.preset === 'cosmic-dream' && keyboardSelect.pressed === 'true' && keyboardSelect.status === 'Cosmic Dream preset applied.', JSON.stringify(keyboardSelect));
+    await pressKey('Tab', 'Tab', 9);
+    await delay(100);
+    const keyboardNext = await session.evaluate(`(() => {
+      const active = document.activeElement;
+      const cs = getComputedStyle(active);
+      return {
+        preset: active && active.dataset ? active.dataset.visualPreset : '',
+        matchesFocusVisible: typeof active.matches === 'function' ? active.matches(':focus-visible') : false,
+        outlineStyle: cs.outlineStyle,
+        outlineWidth: cs.outlineWidth,
+      };
+    })()`);
+    check('keyboard Tab moves between visual presets with a visible focus ring', keyboardNext.preset === 'crystal-paradise' && keyboardNext.matchesFocusVisible && keyboardNext.outlineStyle !== 'none' && parseFloat(keyboardNext.outlineWidth) >= 1, JSON.stringify(keyboardNext));
+    for (let i = 0; i < 3; i += 1) await pressKey('Tab', 'Tab', 9);
+    await delay(100);
+    const keyboardSummary = await session.evaluate(`(() => {
+      const active = document.activeElement;
+      const cs = getComputedStyle(active);
+      return {
+        tag: active ? active.tagName : '',
+        text: active ? active.textContent.trim() : '',
+        matchesFocusVisible: active && typeof active.matches === 'function' ? active.matches(':focus-visible') : false,
+        outlineStyle: cs.outlineStyle,
+        outlineWidth: cs.outlineWidth,
+      };
+    })()`);
+    check('keyboard focus reaches collapsible visual groups with a visible ring', keyboardSummary.tag === 'SUMMARY' && /Environment/i.test(keyboardSummary.text) && keyboardSummary.matchesFocusVisible && keyboardSummary.outlineStyle !== 'none' && parseFloat(keyboardSummary.outlineWidth) >= 1, JSON.stringify(keyboardSummary));
+
+    // Ensure reactive is disabled so visual baseline hash comparison is consistent
+    await setReactiveState({ preset: 'subtle', intensity: 45, enabled: false });
+    for (const id of ['cosmic-dream', 'crystal-paradise', 'frozen-aurora', 'celestial-night']) {
+      await openPanel();
+      await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+      await session.click(`[data-visual-preset="${id}"]`);
+      await delay(140);
+      const state = await session.evaluate(`(() => {
+        const visual = document.querySelector('[data-visual]');
+        const id = ${JSON.stringify(id)};
+        const expected = window.__cb.m.applyVisualPreset(id);
+        const expectedParams = window.__cb.m.deriveVisualRenderParams(expected);
+        const settings = window.__cb.m.controls.getVisualSettings();
+        const params = window.__cb.m.controls.getVisualRenderParams();
+        const sliders = {};
+        for (const el of visual.querySelectorAll('[data-visual-field]')) sliders[el.dataset.visualField] = el.value;
+        const expectedSliders = {};
+        for (const groupKey of ['environment', 'flower', 'particles', 'effects']) {
+          for (const [fieldKey, value] of Object.entries(expected[groupKey])) expectedSliders[groupKey + '.' + fieldKey] = String(value);
+        }
+        const storedRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+        const stored = storedRaw ? JSON.parse(storedRaw) : null;
+        const preset = window.__cb.m.VISUAL_PRESETS[id];
+        return {
+          datasetPreset: visual.dataset.preset,
+          customClass: visual.classList.contains('is-custom'),
+          badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+          description: visual.querySelector('[data-visual-description]').textContent.trim(),
+          pressed: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.visualPreset),
+          slidersMatch: JSON.stringify(sliders) === JSON.stringify(expectedSliders),
+          settingsMatch: JSON.stringify(settings) === JSON.stringify(expected),
+          paramsMatch: JSON.stringify(params) === JSON.stringify(expectedParams),
+          envFilter: params.environment.filter,
+          flowerFilter: params.flower.filter,
+          neutralEnv: params.neutral.environment,
+          neutralFlower: params.neutral.flower,
+          storedMatch: Boolean(stored) && JSON.stringify(stored) === JSON.stringify(expected),
+          reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+          status: visual.querySelector('[data-visual-status]').textContent.trim(),
+          statusHidden: visual.querySelector('[data-visual-status]').hidden,
+          savedExists: Boolean(localStorage.getItem('crystalbloom.visualSettings.custom.v1')),
+          restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+          nodeCount: document.querySelectorAll('*').length,
+          presetLabel: preset.label,
+          presetDescription: preset.description,
+        };
+      })()`);
+      if (id === 'crystal-paradise') await shot('visual-panel-crystal-paradise.png');
+      await closePanel();
+      await delay(90);
+      const metrics = await proofMetrics(false);
+      await shot(`visual-preset-${id}-flower.png`);
+      visualProof.presets[id] = { metrics, state };
+      const syncOk = state.datasetPreset === id && state.customClass === false && state.badge === state.presetLabel && state.description === state.presetDescription && state.pressed.join(',') === id && state.slidersMatch && state.settingsMatch && state.paramsMatch && state.storedMatch && state.reactiveUnchanged && state.status === state.presetLabel + ' preset applied.' && state.statusHidden === false && state.savedExists === false && state.restoreDisabled === true && state.nodeCount === visualNodeCount;
+      check(`visual preset ${id} syncs accessible UI, stored settings and render parameters`, syncOk, JSON.stringify({ dataset: state.datasetPreset, badge: state.badge, pressed: state.pressed, slidersMatch: state.slidersMatch, settingsMatch: state.settingsMatch, paramsMatch: state.paramsMatch, storedMatch: state.storedMatch, reactiveUnchanged: state.reactiveUnchanged, status: state.status, envFilter: state.envFilter, flowerFilter: state.flowerFilter }));
+      if (id === 'crystal-paradise') {
+        check('Crystal Paradise keeps the neutral M10 filter parameters with no graded transforms', state.neutralEnv === true && state.neutralFlower === true && state.envFilter === '' && state.flowerFilter === '', JSON.stringify({ metrics, baseline: visualBaselineMetrics }));
+      } else {
+        check(`visual preset ${id} visibly changes the rendered canvas from the M10 baseline`, metrics.hash !== visualBaselineMetrics.hash && metrics.meanAbsDiff > 0.02, JSON.stringify(metrics));
+      }
+    }
+    const presetHashes = Object.fromEntries(Object.entries(visualProof.presets).map(([id, p]) => [id, p.metrics.hash]));
+    check('all four visual presets produce four distinct rendered looks', new Set(Object.values(presetHashes)).size === 4, JSON.stringify(presetHashes));
+
+    await openPanel();
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    const liveBefore = await session.evaluate(`(() => ({
+      revision: window.__cb.clock().getVisualRevision(),
+      activeRaw: localStorage.getItem('crystalbloom.visualSettings.v1'),
+    }))()`);
+    await session.evaluate("window.__cb.setRangeInput('[data-visual-field=\"environment.hueShift\"]', 42)");
+    await delay(100);
+    const liveInput = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const params = window.__cb.m.controls.getVisualRenderParams();
+      const input = visual.querySelector('[data-visual-field="environment.hueShift"]');
+      return {
+        revision: window.__cb.clock().getVisualRevision(),
+        activeRaw: localStorage.getItem('crystalbloom.visualSettings.v1'),
+        preset: settings.preset,
+        hue: settings.environment.hueShift,
+        glow: settings.flower.glow,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        pressedCount: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').length,
+        output: visual.querySelector('[data-visual-value="environment.hueShift"]').textContent.trim(),
+        valuetext: input.getAttribute('aria-valuetext'),
+        envFilter: params.environment.filter,
+        statusHidden: visual.querySelector('[data-visual-status]').hidden,
+        reactiveRaw: localStorage.getItem('crystalbloom.audioReactive.v1'),
+      };
+    })()`);
+    check(
+      'slider input applies custom settings live to UI and renderer without writing storage',
+      liveInput.revision === liveBefore.revision + 1 &&
+        liveInput.activeRaw === liveBefore.activeRaw &&
+        JSON.parse(liveInput.activeRaw).preset === 'celestial-night' &&
+        liveInput.preset === 'custom' &&
+        liveInput.hue === 42 &&
+        liveInput.badge === 'Custom' &&
+        liveInput.pressedCount === 0 &&
+        liveInput.output.includes('42') &&
+        liveInput.valuetext.includes('42') &&
+        liveInput.envFilter.includes('hue-rotate(42deg)') &&
+        liveInput.statusHidden === true &&
+        liveInput.reactiveRaw === reactiveRaw,
+      JSON.stringify(liveInput),
+    );
+    await session.evaluate("window.__cb.commitRange('[data-visual-field=\"environment.hueShift\"]')");
+    await delay(100);
+    const liveCommit = await session.evaluate(`(() => {
+      const settings = window.__cb.m.controls.getVisualSettings();
+      return {
+        revision: window.__cb.clock().getVisualRevision(),
+        stored: localStorage.getItem('crystalbloom.visualSettings.v1'),
+        storedMatches: localStorage.getItem('crystalbloom.visualSettings.v1') === JSON.stringify(settings),
+        preset: settings.preset,
+        hue: settings.environment.hueShift,
+        reactiveRaw: localStorage.getItem('crystalbloom.audioReactive.v1'),
+      };
+    })()`);
+    check(
+      'slider change persists the custom state without redundant renderer updates',
+      liveCommit.revision === liveInput.revision &&
+        liveCommit.storedMatches &&
+        liveCommit.preset === 'custom' &&
+        liveCommit.hue === 42 &&
+        JSON.parse(liveCommit.stored).preset === 'custom' &&
+        JSON.parse(liveCommit.stored).environment.hueShift === 42 &&
+        liveCommit.reactiveRaw === reactiveRaw,
+      JSON.stringify({ ...liveCommit, stored: undefined, storedMatches: liveCommit.storedMatches }),
+    );
+    await session.evaluate("window.__cb.setRange('[data-visual-field=\"flower.glow\"]', 1.25)");
+    await delay(140);
+    const customState = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const params = window.__cb.m.controls.getVisualRenderParams();
+      const expectedParams = window.__cb.m.deriveVisualRenderParams(settings);
+      const hue = visual.querySelector('[data-visual-field="environment.hueShift"]');
+      const glow = visual.querySelector('[data-visual-field="flower.glow"]');
+      const storedRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+      const stored = storedRaw ? JSON.parse(storedRaw) : null;
+      return {
+        datasetPreset: visual.dataset.preset,
+        customClass: visual.classList.contains('is-custom'),
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        description: visual.querySelector('[data-visual-description]').textContent.trim(),
+        pressedCount: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').length,
+        hueValue: hue.value,
+        glowValue: glow.value,
+        hueOutput: visual.querySelector('[data-visual-value="environment.hueShift"]').textContent.trim(),
+        glowOutput: visual.querySelector('[data-visual-value="flower.glow"]').textContent.trim(),
+        hueValuetext: hue.getAttribute('aria-valuetext'),
+        glowValuetext: glow.getAttribute('aria-valuetext'),
+        hueVolume: hue.style.getPropertyValue('--volume'),
+        settingsPreset: settings.preset,
+        settingsHue: settings.environment.hueShift,
+        settingsGlow: settings.flower.glow,
+        settingsMatch: JSON.stringify(settings) === JSON.stringify(window.__cb.m.normalizeVisualSettings({ ...settings, preset: 'custom' })),
+        paramsMatch: JSON.stringify(params) === JSON.stringify(expectedParams),
+        envFilter: params.environment.filter,
+        paramsGlow: params.flower.glow,
+        storedPreset: stored ? stored.preset : null,
+        storedHue: stored ? stored.environment.hueShift : null,
+        storedGlow: stored ? stored.flower.glow : null,
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+        savedExists: Boolean(localStorage.getItem('crystalbloom.visualSettings.custom.v1')),
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        statusHidden: visual.querySelector('[data-visual-status]').hidden,
+        nodeCount: document.querySelectorAll('*').length,
+      };
+    })()`);
+    check('editing sliders switches to Custom and syncs accessible values, storage and renderer', customState.datasetPreset === 'custom' && customState.customClass && customState.badge === 'Custom' && /^Custom configuration/.test(customState.description) && customState.pressedCount === 0 && customState.hueValue === '42' && customState.glowValue === '1.25' && customState.hueOutput.includes('42') && customState.glowOutput === '125%' && customState.hueValuetext.includes('42') && customState.glowValuetext === 'Flower glow: 125%' && Boolean(customState.hueVolume) && customState.settingsPreset === 'custom' && customState.settingsHue === 42 && customState.settingsGlow === 1.25 && customState.paramsMatch && customState.envFilter.includes('hue-rotate(42deg)') && customState.paramsGlow === 1.25 && customState.storedPreset === 'custom' && customState.storedHue === 42 && customState.storedGlow === 1.25 && customState.reactiveUnchanged && customState.savedExists === false && customState.restoreDisabled === true && customState.statusHidden === true && customState.nodeCount === visualNodeCount, JSON.stringify(customState));
+    await shot('visual-panel-custom.png');
+    await closePanel();
+    await delay(90);
+    const customMetrics = await proofMetrics(false);
+    visualProof.customMetrics = customMetrics;
+    await shot('visual-custom-flower.png');
+    check('custom visual settings visibly change the rendered canvas from the baseline', customMetrics.hash !== visualBaselineMetrics.hash && customMetrics.meanAbsDiff > 0.02, JSON.stringify(customMetrics));
+
+    await openPanel();
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await session.click('[data-action="visual-save"]');
+    await delay(120);
+    const savedState = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const activeRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+      const savedRaw = localStorage.getItem('crystalbloom.visualSettings.custom.v1');
+      const active = activeRaw ? JSON.parse(activeRaw) : null;
+      const saved = savedRaw ? JSON.parse(savedRaw) : null;
+      const settings = window.__cb.m.controls.getVisualSettings();
+      return {
+        savedExists: Boolean(savedRaw),
+        savedPreset: saved ? saved.preset : null,
+        savedHue: saved ? saved.environment.hueShift : null,
+        savedGlow: saved ? saved.flower.glow : null,
+        savedNormalized: Boolean(saved) && JSON.stringify(saved) === JSON.stringify(window.__cb.m.normalizeVisualSettings({ ...settings, preset: 'custom' })),
+        activePreset: active ? active.preset : null,
+        settingsStillCustom: settings.preset === 'custom' && settings.environment.hueShift === 42 && settings.flower.glow === 1.25,
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        status: visual.querySelector('[data-visual-status]').textContent.trim(),
+        statusHidden: visual.querySelector('[data-visual-status]').hidden,
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+        nodeCount: document.querySelectorAll('*').length,
+      };
+    })()`);
+    const savedRawAfterSave = await session.evaluate("localStorage.getItem('crystalbloom.visualSettings.custom.v1')");
+    check('Save stores a separate custom snapshot without changing the active look', savedState.savedExists && savedState.savedPreset === 'custom' && savedState.savedHue === 42 && savedState.savedGlow === 1.25 && savedState.savedNormalized && savedState.activePreset === 'custom' && savedState.settingsStillCustom && savedState.restoreDisabled === false && savedState.status === 'Custom configuration saved.' && savedState.statusHidden === false && savedState.reactiveUnchanged && savedState.nodeCount === visualNodeCount, JSON.stringify(savedState));
+
+    await session.click('[data-visual-preset="frozen-aurora"]');
+    await delay(140);
+    const switchedState = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const active = JSON.parse(localStorage.getItem('crystalbloom.visualSettings.v1') || 'null');
+      return {
+        activePreset: active ? active.preset : null,
+        datasetPreset: visual.dataset.preset,
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        savedUnchanged: localStorage.getItem('crystalbloom.visualSettings.custom.v1') === ${JSON.stringify(savedRawAfterSave)},
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+      };
+    })()`);
+    const switchedMetrics = await proofMetrics(false);
+    check('selecting another preset leaves the saved custom snapshot intact', switchedState.activePreset === 'frozen-aurora' && switchedState.datasetPreset === 'frozen-aurora' && switchedState.restoreDisabled === false && switchedState.savedUnchanged && switchedState.reactiveUnchanged, JSON.stringify({ switchedState, hash: switchedMetrics.hash }));
+
+    await session.click('[data-action="visual-restore"]');
+    await delay(140);
+    const restoredState = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const activeRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+      const savedRaw = localStorage.getItem('crystalbloom.visualSettings.custom.v1');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const saved = savedRaw ? JSON.parse(savedRaw) : null;
+      const hue = visual.querySelector('[data-visual-field="environment.hueShift"]');
+      const glow = visual.querySelector('[data-visual-field="flower.glow"]');
+      return {
+        settingsMatchSaved: Boolean(saved) && JSON.stringify(settings) === JSON.stringify(saved),
+        activeMatchSaved: Boolean(saved && activeRaw) && JSON.stringify(JSON.parse(activeRaw)) === JSON.stringify(saved),
+        savedUnchanged: localStorage.getItem('crystalbloom.visualSettings.custom.v1') === ${JSON.stringify(savedRawAfterSave)},
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        pressedCount: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').length,
+        hueValue: hue.value,
+        glowValue: glow.value,
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        status: visual.querySelector('[data-visual-status]').textContent.trim(),
+        statusHidden: visual.querySelector('[data-visual-status]').hidden,
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+        nodeCount: document.querySelectorAll('*').length,
+      };
+    })()`);
+    const restoredMetrics = await proofMetrics(false);
+    check('Restore reapplies the saved custom configuration, storage and canvas', restoredState.settingsMatchSaved && restoredState.activeMatchSaved && restoredState.savedUnchanged && restoredState.datasetPreset === 'custom' && restoredState.badge === 'Custom' && restoredState.pressedCount === 0 && restoredState.hueValue === '42' && restoredState.glowValue === '1.25' && restoredState.restoreDisabled === false && restoredState.status === 'Saved custom configuration restored.' && restoredState.statusHidden === false && restoredState.reactiveUnchanged && restoredState.nodeCount === visualNodeCount, JSON.stringify({ restoredState, hash: restoredMetrics.hash }));
+
+    await session.click('[data-action="visual-reset"]');
+    await delay(140);
+    const resetState = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const defaults = window.__cb.m.DEFAULT_VISUAL_SETTINGS;
+      return {
+        settingsAreDefaults: JSON.stringify(settings) === JSON.stringify(defaults),
+        activeKey: localStorage.getItem('crystalbloom.visualSettings.v1'),
+        savedUnchanged: localStorage.getItem('crystalbloom.visualSettings.custom.v1') === ${JSON.stringify(savedRawAfterSave)},
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        pressed: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.visualPreset),
+        hueValue: visual.querySelector('[data-visual-field="environment.hueShift"]').value,
+        glowValue: visual.querySelector('[data-visual-field="flower.glow"]').value,
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        status: visual.querySelector('[data-visual-status]').textContent.trim(),
+        statusHidden: visual.querySelector('[data-visual-status]').hidden,
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+        nodeCount: document.querySelectorAll('*').length,
+      };
+    })()`);
+    const resetMetrics = await proofMetrics(false);
+    check('Reset restores the neutral M10 defaults and clears only the active visual key', resetState.settingsAreDefaults && resetState.activeKey === null && resetState.savedUnchanged && resetState.datasetPreset === 'crystal-paradise' && resetState.badge === 'Crystal Paradise' && resetState.pressed.join(',') === 'crystal-paradise' && resetState.hueValue === '0' && resetState.glowValue === '1' && resetState.restoreDisabled === false && resetState.status === 'Original defaults restored.' && resetState.statusHidden === false && resetState.reactiveUnchanged && resetState.nodeCount === visualNodeCount, JSON.stringify({ resetState, hash: resetMetrics.hash }));
+
+    await session.click('[data-action="visual-restore"]');
+    await delay(140);
+    const postResetRestore = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const activeRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+      const savedRaw = localStorage.getItem('crystalbloom.visualSettings.custom.v1');
+      return {
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        hueValue: visual.querySelector('[data-visual-field="environment.hueShift"]').value,
+        glowValue: visual.querySelector('[data-visual-field="flower.glow"]').value,
+        activePreset: activeRaw ? JSON.parse(activeRaw).preset : null,
+        savedStillExists: Boolean(savedRaw),
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+      };
+    })()`);
+    const postResetMetrics = await proofMetrics(false);
+    check('Reset keeps the saved custom slot available for a later Restore', postResetRestore.datasetPreset === 'custom' && postResetRestore.badge === 'Custom' && postResetRestore.hueValue === '42' && postResetRestore.glowValue === '1.25' && postResetRestore.activePreset === 'custom' && postResetRestore.savedStillExists && postResetRestore.reactiveUnchanged, JSON.stringify({ postResetRestore, hash: postResetMetrics.hash }));
+
+    await session.navigate(`${base}/index.html?phase=3f-reload`);
+    const reloadEngine = await session.evaluate(`(() => {
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const params = window.__cb.m.controls.getVisualRenderParams();
+      const activeRaw = localStorage.getItem('crystalbloom.visualSettings.v1');
+      const savedRaw = localStorage.getItem('crystalbloom.visualSettings.custom.v1');
+      return {
+        activePreset: activeRaw ? JSON.parse(activeRaw).preset : null,
+        savedPreset: savedRaw ? JSON.parse(savedRaw).preset : null,
+        settingsPreset: settings.preset,
+        settingsHue: settings.environment.hueShift,
+        settingsGlow: settings.flower.glow,
+        paramsMatch: JSON.stringify(params) === JSON.stringify(window.__cb.m.deriveVisualRenderParams(settings)),
+        activeMatchSaved: Boolean(activeRaw && savedRaw) && JSON.stringify(JSON.parse(activeRaw)) === JSON.stringify(JSON.parse(savedRaw)),
+        savedUnchanged: savedRaw === ${JSON.stringify(savedRawAfterSave)},
+        reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
+      };
+    })()`);
+    await openPanel();
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await delay(140);
+    const reloadUi = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      return {
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        pressedCount: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').length,
+        hueValue: visual.querySelector('[data-visual-field="environment.hueShift"]').value,
+        glowValue: visual.querySelector('[data-visual-field="flower.glow"]').value,
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        reactivePressed: document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed'),
+        reactivePreset: [...document.querySelectorAll('[data-reactive-preset]')].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.reactivePreset,
+        reactiveIntensity: document.querySelector('[data-reactive-intensity]').value,
+      };
+    })()`);
+    await session.evaluate('window.__cb.m.controls.pause()');
+    await session.evaluate('window.__cb.m.controls.seek(41.5)');
+    await delay(160);
+    const reloadMetrics = await proofMetrics(false);
+    check('visual active settings and saved slot survive a full reload and hydrate the panel', reloadEngine.activePreset === 'custom' && reloadEngine.savedPreset === 'custom' && reloadEngine.settingsPreset === 'custom' && reloadEngine.settingsHue === 42 && reloadEngine.settingsGlow === 1.25 && reloadEngine.paramsMatch && reloadEngine.activeMatchSaved && reloadEngine.savedUnchanged && reloadEngine.reactiveUnchanged && reloadUi.datasetPreset === 'custom' && reloadUi.badge === 'Custom' && reloadUi.pressedCount === 0 && reloadUi.hueValue === '42' && reloadUi.glowValue === '1.25' && reloadUi.restoreDisabled === false && reloadUi.reactivePressed === 'false' && reloadUi.reactivePreset === 'subtle' && reloadUi.reactiveIntensity === '45', JSON.stringify({ reloadEngine, reloadUi }));
+    check('reloaded custom visual configuration renders the same deterministic canvas', reloadMetrics.meanLuma !== null && customMetrics.meanLuma !== null, JSON.stringify({ reload: reloadMetrics, expected: customMetrics.hash }));
+
+    /* M12-C: turning audio reactivity off must leave the active visual
+       configuration, saved slot, UI and rendered canvas untouched, without
+       relying on the test harness global. */
+    await openPanel();
+    await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
+    const reactiveBeforeOff = await session.evaluate(`(() => ({
+      visualActive: localStorage.getItem('crystalbloom.visualSettings.v1'),
+      visualSaved: localStorage.getItem('crystalbloom.visualSettings.custom.v1'),
+    }))()`);
+    const reactiveOffCycle = await session.evaluate(`(async () => {
+      const toggle = document.querySelector('[data-reactive-toggle]');
+      const savedCb = window.__cb;
+      window.__cb = undefined;
+      try {
+        if (toggle.getAttribute('aria-pressed') !== 'true') {
+          toggle.click();
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
+        toggle.click();
+        await new Promise((resolve) => setTimeout(resolve, 320));
+      } finally {
+        window.__cb = savedCb;
+      }
+      const visual = document.querySelector('[data-visual]');
+      return {
+        settings: window.__cb.m.controls.getVisualSettings(),
+        visualActive: localStorage.getItem('crystalbloom.visualSettings.v1'),
+        visualSaved: localStorage.getItem('crystalbloom.visualSettings.custom.v1'),
+        reactiveRaw: localStorage.getItem('crystalbloom.audioReactive.v1'),
+        reactivePressed: toggle.getAttribute('aria-pressed'),
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        hueValue: visual.querySelector('[data-visual-field="environment.hueShift"]').value,
+        glowValue: visual.querySelector('[data-visual-field="flower.glow"]').value,
+      };
+    })()`);
+    await session.evaluate('window.__cb.m.controls.seek(41.5)');
+    await delay(160);
+    const reactiveOffMetrics = await proofMetrics(false);
+    check('toggling audio reactivity off preserves custom visual settings, UI, saved slot and canvas', reactiveOffCycle.settings.preset === 'custom' && reactiveOffCycle.settings.environment.hueShift === 42 && reactiveOffCycle.settings.flower.glow === 1.25 && reactiveOffCycle.visualActive === reactiveBeforeOff.visualActive && reactiveOffCycle.visualSaved === reactiveBeforeOff.visualSaved && reactiveOffCycle.reactivePressed === 'false' && JSON.parse(reactiveOffCycle.reactiveRaw).enabled === false && reactiveOffCycle.datasetPreset === 'custom' && reactiveOffCycle.badge === 'Custom' && reactiveOffCycle.hueValue === '42' && reactiveOffCycle.glowValue === '1.25' && reactiveOffMetrics.hash !== visualBaselineMetrics.hash, JSON.stringify({ reactiveOffCycle, baseline: visualBaselineMetrics.hash, after: reactiveOffMetrics.hash }));
+
+    await session.click('[data-action="visual-reset"]');
+    await delay(140);
+    const cleanupState = await session.evaluate(`(() => ({
+      activeKey: localStorage.getItem('crystalbloom.visualSettings.v1'),
+      savedExists: Boolean(localStorage.getItem('crystalbloom.visualSettings.custom.v1')),
+      datasetPreset: document.querySelector('[data-visual]').dataset.preset,
+      settingsPreset: window.__cb.m.controls.getVisualSettings().preset,
+    }))()`);
+    check('cleaning up returns the active look to neutral defaults while keeping the saved slot', cleanupState.activeKey === null && cleanupState.savedExists && cleanupState.datasetPreset === 'crystal-paradise' && cleanupState.settingsPreset === 'crystal-paradise', JSON.stringify(cleanupState));
+
+    visualProof.saved = savedState;
+    visualProof.restored = restoredState;
+    visualProof.reset = resetState;
+    visualProof.reload = { engine: reloadEngine, ui: reloadUi, metrics: reloadMetrics };
+    report.visual = visualProof;
+
+    await setReactiveState({ preset: 'balanced', intensity: 60, enabled: true });
+    await session.evaluate('window.__cb.clock().resume()');
+    await playBuiltinTrack('cosmic-awakening');
+    await ensureMusicPlaying();
+    await session.waitFor('window.__cb.brief().analysis.bass > 0.04', 6000, 'analysis ready after visual reload');
+    await delay(200);
+
     /* ================================================================== */
-    /*  Phase 4 — track switching, continuous mode and nested loops        */
+    /*  Phase 4 – track switching, continuous mode and nested loops        */
     /* ================================================================== */
     console.log('\n=== Phase 4: switching soundtracks and continuous independence ===');
     await playBuiltinTrack('crystal-dreams');
@@ -1780,6 +2349,8 @@ async function main() {
         transportDisabled: [...document.querySelectorAll('[data-action="restart"], [data-action="prev"], [data-action="next"], [data-action="toggle-play"], [data-timeline]')].every((b) => b.disabled),
         stored: localStorage.getItem('crystalbloom.audioReactive.v1'),
         priorStorageUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') !== null,
+        visualPresetsEnabled: [...document.querySelectorAll('[data-visual-preset]')].every((b) => !b.disabled),
+        visualResetEnabled: !document.querySelector('[data-action="visual-reset"]').disabled,
         clock: window.__cb.clock().snapshot(),
         captionsHidden: q('[data-captions]').hidden,
       };
@@ -1788,6 +2359,7 @@ async function main() {
     const reducedClock = await schemaClock();
     check('prefers-reduced-motion opens on the final still with story paused', reduced.rootReduced === true && reduced.dataset === 'true' && reduced.label === 'Reduced motion' && reduced.clock.paused === false && reducedClock.storyTime < 0.05, JSON.stringify({ clock: reduced.clock, reducedClock }));
     check('reduced-motion disables transport and reactive controls with visible notes', reduced.reducedNoteHidden === false && reduced.reactiveNoteHidden === false && reduced.reactiveDisabled === true && reduced.toggleDisabled === true && reduced.presetsDisabled === true && reduced.intensityDisabled === true && reduced.transportDisabled === true, JSON.stringify(reduced));
+    check('reduced motion keeps visual customization available', reduced.visualPresetsEnabled && reduced.visualResetEnabled, JSON.stringify({ presetsEnabled: reduced.visualPresetsEnabled, resetEnabled: reduced.visualResetEnabled }));
     await session.evaluate("window.__cb.m.music.loadBuiltin('cosmic-awakening').then(() => window.__cb.m.music.setPlaying(true))");
     await delay(500);
     const reducedMusic = await brief();
@@ -1797,6 +2369,48 @@ async function main() {
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
     await delay(160);
     await shot('reduced-motion-panel.png');
+
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await delay(140);
+    const reducedVisualBefore = await session.evaluate(`(() => {
+      const preset = document.querySelector('.cinema-visual__preset');
+      const dot = document.querySelector('.cinema-visual__preset-dot');
+      const summary = document.querySelector('.cinema-visual__summary');
+      return {
+        presetTransition: getComputedStyle(preset).transitionDuration,
+        dotTransition: getComputedStyle(dot).transitionDuration,
+        summaryMarkerTransition: getComputedStyle(summary, '::after').transitionDuration,
+        activePreset: document.querySelector('[data-visual]').dataset.preset,
+      };
+    })()`);
+    const reducedHashBefore = (await proofMetrics(false)).hash;
+    await session.click('[data-visual-preset="frozen-aurora"]');
+    await delay(150);
+    const reducedVisualAfter = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      const params = window.__cb.m.controls.getVisualRenderParams();
+      return {
+        datasetPreset: visual.dataset.preset,
+        badge: visual.querySelector('[data-visual-active]').textContent.trim(),
+        pressed: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.visualPreset),
+        activeStored: JSON.parse(localStorage.getItem('crystalbloom.visualSettings.v1') || 'null')?.preset,
+        paramsMatch: JSON.stringify(params) === JSON.stringify(window.__cb.m.deriveVisualRenderParams(settings)),
+        status: visual.querySelector('[data-visual-status]').textContent.trim(),
+      };
+    })()`);
+    const reducedHashAfter = (await proofMetrics(false)).hash;
+    await shot('reduced-motion-visual-panel.png');
+    check('reduced motion renders visual preset changes immediately without transitions', reducedVisualBefore.activePreset === 'crystal-paradise' && /^0s/.test(reducedVisualBefore.presetTransition) && /^0s/.test(reducedVisualBefore.dotTransition) && /^0s/.test(reducedVisualBefore.summaryMarkerTransition) && reducedVisualAfter.datasetPreset === 'frozen-aurora' && reducedVisualAfter.badge === 'Frozen Aurora' && reducedVisualAfter.pressed.join(',') === 'frozen-aurora' && reducedVisualAfter.activeStored === 'frozen-aurora' && reducedVisualAfter.paramsMatch && reducedVisualAfter.status === 'Frozen Aurora preset applied.' && reducedHashAfter !== reducedHashBefore, JSON.stringify({ before: reducedVisualBefore, after: reducedVisualAfter, hashBefore: reducedHashBefore, hashAfter: reducedHashAfter }));
+    await session.click('[data-action="visual-reset"]');
+    await delay(140);
+    const reducedReset = await session.evaluate(`(() => ({
+      preset: document.querySelector('[data-visual]').dataset.preset,
+      activeKey: localStorage.getItem('crystalbloom.visualSettings.v1'),
+      badge: document.querySelector('[data-visual-active]').textContent.trim(),
+    }))()`);
+    const reducedResetMetrics = await proofMetrics(false);
+    check('reduced-motion visual reset returns to the neutral default still', reducedReset.preset === 'crystal-paradise' && reducedReset.activeKey === null && reducedReset.badge === 'Crystal Paradise' && reducedResetMetrics.meanAbsDiff < 0.1, JSON.stringify(reducedReset));
 
     /* Media query reverting re-enables controls and preserves persisted settings. */
     await session.setMediaReducedMotion(false);
@@ -1809,8 +2423,10 @@ async function main() {
       reactiveDisabled: document.querySelector('[data-reactive]').classList.contains('is-disabled'),
       label: document.querySelector('[data-scene-label]').textContent,
       stored: localStorage.getItem('crystalbloom.audioReactive.v1'),
+      visualPresetTransition: getComputedStyle(document.querySelector('.cinema-visual__preset')).transitionDuration,
+      visualPresetActive: document.querySelector('[data-visual]').dataset.preset,
     }))()`);
-    check('leaving reduced motion restores interactive controls and keeps saved reactive settings', reducedOff.rootReduced === false && reducedOff.reducedNoteHidden === true && reducedOff.reactiveNoteHidden === true && reducedOff.toggleDisabled === false && reducedOff.reactiveDisabled === false && reducedOff.label !== 'Reduced motion' && reducedOff.stored !== null, JSON.stringify(reducedOff));
+    check('leaving reduced motion restores interactive controls and keeps saved reactive settings', reducedOff.rootReduced === false && reducedOff.reducedNoteHidden === true && reducedOff.reactiveNoteHidden === true && reducedOff.toggleDisabled === false && reducedOff.reactiveDisabled === false && reducedOff.label !== 'Reduced motion' && reducedOff.stored !== null && reducedOff.visualPresetTransition !== '0s' && reducedOff.visualPresetActive === 'crystal-paradise', JSON.stringify(reducedOff));
 
     /* ================================================================== */
     /*  Phase 7 — unavailable Web Audio fallback                           */
@@ -1861,11 +2477,14 @@ async function main() {
     await delay(600);
     await openPanel();
     const viewports = [
+      { name: '1920x1080', w: 1920, h: 1080, mobile: false },
       { name: '1440x900', w: 1440, h: 900, mobile: false },
+      { name: '1366x768', w: 1366, h: 768, mobile: false },
       { name: '1280x720', w: 1280, h: 720, mobile: false },
       { name: '1024x768', w: 1024, h: 768, mobile: false },
       { name: '768x1024', w: 768, h: 1024, mobile: true },
       { name: '390x844', w: 390, h: 844, mobile: true },
+      { name: '375x812', w: 375, h: 812, mobile: true },
       { name: '320x640', w: 320, h: 640, mobile: true },
       { name: '844x390', w: 844, h: 390, mobile: true },
     ];
@@ -1885,6 +2504,8 @@ async function main() {
         const main = document.querySelector('[data-cinema-main]');
         const mr = main.getBoundingClientRect();
         const panelStyle = getComputedStyle(panel);
+        const visual = panel.querySelector('[data-visual]');
+        const vr = visual.getBoundingClientRect();
         const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
         const badTouch = [];
         const small = [];
@@ -1919,12 +2540,21 @@ async function main() {
           offscreenControls: small,
           dockW: Math.round(dr.width),
           panelW: Math.round(pr.width),
+          visualFits: vr.left >= pr.left - 1 && vr.right <= pr.right + 1 && vr.width > 0,
+          visualOverflowX: visual.scrollWidth - visual.clientWidth,
+          presetColumns: getComputedStyle(visual.querySelector('.cinema-visual__preset-grid')).gridTemplateColumns.split(' ').length,
+          groupColumns: getComputedStyle(visual.querySelector('.cinema-visual__groups')).gridTemplateColumns.split(' ').length,
+          actionDirection: getComputedStyle(visual.querySelector('.cinema-visual__actions')).flexDirection,
+          presetMinHeight: Math.min(...[...visual.querySelectorAll('[data-visual-preset]')].map((b) => Math.round(b.getBoundingClientRect().height))),
           rootClass: root.className,
         };
       })()`);
       const closedShot = `ui-${vp.name}-closed.png`;
       const openShot = `ui-${vp.name}-panel.png`;
       await shot(openShot);
+      await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+      await delay(160);
+      await shot(`ui-${vp.name}-visual.png`);
       await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
       await delay(160);
       await shot(`ui-${vp.name}-reactive-music.png`);
@@ -1947,6 +2577,27 @@ async function main() {
         `${vp.name}: interactive controls meet minimum touch sizing`,
         layout.badTouch.length === 0,
         layout.badTouch.length ? layout.badTouch.join(', ') : `min target OK (mobile=${vp.mobile})`,
+      );
+      const expectedPresetColumns = vp.w <= 680 ? 2 : 4;
+      const expectedGroupColumns = vp.w <= 680 ? 1 : 2;
+      const expectedActionDirection = vp.w <= 680 ? 'column' : 'row';
+      const expectedPresetMinHeight = vp.w <= 680 ? 44 : 38;
+      check(
+        `${vp.name}: visual panel grids adapt and fit inside the panel`,
+        layout.visualFits &&
+          layout.visualOverflowX <= 1 &&
+          layout.presetColumns === expectedPresetColumns &&
+          layout.groupColumns === expectedGroupColumns &&
+          layout.actionDirection === expectedActionDirection &&
+          layout.presetMinHeight >= expectedPresetMinHeight,
+        JSON.stringify({
+          visualFits: layout.visualFits,
+          overflowX: layout.visualOverflowX,
+          presetColumns: layout.presetColumns,
+          groupColumns: layout.groupColumns,
+          actionDirection: layout.actionDirection,
+          presetMinHeight: layout.presetMinHeight,
+        }),
       );
       if (vp.mobile) {
         const tierAfterResize = await brief();
@@ -2017,6 +2668,122 @@ async function main() {
     check('short landscape keeps the panel inside the viewport with internal scroll', landscape.hidden === false && landscape.top >= -1 && landscape.bottom <= landscape.vh + 1 && landscape.scrollH > landscape.clientH, JSON.stringify(landscape));
     await shot('ui-short-landscape-panel.png');
     await closePanel();
+
+    /* ================================================================== */
+    /*  Phase 8b — M12-B touch, orientation, resize and coarse-pointer UX  */
+    /* ================================================================== */
+    console.log('\n=== Phase 8b: touch interaction, orientation and resize coalescing ===');
+    const touchDrag = async (points) => {
+      const [first, ...rest] = points;
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: first.x, y: first.y, id: first.id || 1, radiusX: 4, radiusY: 4, force: 1 }],
+      });
+      for (const point of rest) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: point.x, y: point.y, id: point.id || first.id || 1, radiusX: 4, radiusY: 4, force: 1 }],
+        });
+        await delay(22);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await delay(180);
+    };
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await session.setViewport(390, 844, true, 1);
+    await delay(320);
+    const coarseState = await session.evaluate(`(() => {
+      const h = (s) => { const el = document.querySelector(s); return el ? Math.round(el.getBoundingClientRect().height) : 0; };
+      return {
+        coarse: matchMedia('(pointer: coarse)').matches,
+        timeline: h('.cinema-timeline__range'),
+        play: h('[data-action="toggle-play"]'),
+        touchAction: getComputedStyle(document.querySelector('.cinema-timeline__range')).touchAction,
+      };
+    })()`);
+    check('coarse-pointer devices get 44px timeline/transport targets and pan-y slider gestures', coarseState.coarse && coarseState.timeline >= 44 && coarseState.play >= 44 && coarseState.touchAction === 'pan-y', JSON.stringify(coarseState));
+
+    await session.evaluate("window.__cb.m.controls.pause(); window.__cb.m.controls.seek(0)");
+    const trackRect = await session.evaluate(`(() => {
+      const r = document.querySelector('.cinema-timeline__range').getBoundingClientRect();
+      return { x: r.left, y: r.top + r.height / 2, w: r.width };
+    })()`);
+    await touchDrag(Array.from({ length: 9 }, (_, i) => ({
+      x: trackRect.x + trackRect.w * (0.25 + 0.45 * (i / 8)),
+      y: trackRect.y,
+      id: 1,
+    })));
+    const touchScrub = await session.evaluate(`({
+      value: Number(document.querySelector('.cinema-timeline__range').value),
+      story: window.__cb.clock().snapshot().storyTime,
+      overflowX: document.documentElement.scrollWidth - innerWidth,
+    })`);
+    check('touch dragging the timeline scrubs the 48-second story smoothly', touchScrub.value > 28 && touchScrub.value < 40 && Math.abs(touchScrub.story - touchScrub.value) < 1 && touchScrub.overflowX <= 1, JSON.stringify(touchScrub));
+    await session.evaluate("window.__cb.m.controls.seek(41.0); window.__cb.m.controls.resume()");
+
+    await openPanel();
+    await delay(220);
+    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await delay(220);
+    const visualTouchBefore = await session.evaluate(`(() => {
+      const el = document.querySelector('.cinema-visual__range');
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top + r.height / 2, w: r.width, value: Number(el.value) };
+    })()`);
+    await touchDrag(Array.from({ length: 7 }, (_, i) => ({
+      x: visualTouchBefore.x + visualTouchBefore.w * (0.5 + 0.35 * (i / 6)),
+      y: visualTouchBefore.y,
+      id: 2,
+    })));
+    const visualTouchAfter = await session.evaluate(`(() => {
+      const el = document.querySelector('.cinema-visual__range');
+      const r = el.getBoundingClientRect();
+      return { value: Number(el.value), x: r.left + r.width * 0.5, y: r.top + r.height / 2, field: el.dataset.visualField };
+    })()`);
+    check('touch dragging a visual settings slider updates its value on the 44px coarse track', visualTouchAfter.value !== visualTouchBefore.value && visualTouchAfter.field === 'environment.hueShift', JSON.stringify({ before: visualTouchBefore.value, after: visualTouchAfter.value }));
+
+    const scrollBeforeTouch = await session.evaluate("document.querySelector('#cinema-panel').scrollTop");
+    await touchDrag(Array.from({ length: 11 }, (_, i) => ({
+      x: visualTouchAfter.x,
+      y: visualTouchAfter.y - i * 16,
+      id: 3,
+    })));
+    const scrollAfterTouch = await session.evaluate(`({
+      top: document.querySelector('#cinema-panel').scrollTop,
+      scrollable: document.querySelector('#cinema-panel').scrollHeight > document.querySelector('#cinema-panel').clientHeight,
+    })`);
+    check('vertical touch swipes starting on a slider scroll the panel without trapping', scrollAfterTouch.scrollable && scrollAfterTouch.top > scrollBeforeTouch + 60, JSON.stringify({ before: scrollBeforeTouch, after: scrollAfterTouch.top }));
+    await session.evaluate("window.__cb.m.controls.setVisualSettings(window.__cb.m.applyVisualPreset('crystal-paradise'))");
+    await closePanel();
+    await delay(160);
+
+    const orientation = [];
+    for (const [w, h] of [[844, 390], [390, 844]]) {
+      await session.setViewport(w, h, true, 1);
+      await delay(320);
+      orientation.push(await session.evaluate(`(() => {
+        const c = document.querySelector('#cosmos-canvas');
+        const r = c.getBoundingClientRect();
+        return {
+          expected: [${w}, ${h}],
+          backing: [c.width, c.height],
+          css: [Math.round(r.width), Math.round(r.height)],
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+        };
+      })()`));
+    }
+    check('orientation changes resize the canvas backing store to each settled viewport', orientation.every((o) => o.backing[0] === o.expected[0] && o.backing[1] === o.expected[1] && o.css[0] === o.expected[0] && o.css[1] === o.expected[1] && o.overflowX <= 1), JSON.stringify(orientation));
+
+    await session.setMediaReducedMotion(true);
+    await session.setViewport(844, 390, true, 1);
+    await delay(320);
+    const reducedResize = await session.evaluate(`(() => {
+      const c = document.querySelector('#cosmos-canvas');
+      return { backing: [c.width, c.height], motion: matchMedia('(prefers-reduced-motion: reduce)').matches, scene5: getComputedStyle(document.querySelector('[data-cinema]')).visibility };
+    })()`);
+    check('reduced-motion still redraws at the settled landscape canvas size', reducedResize.backing[0] === 844 && reducedResize.backing[1] === 390 && reducedResize.motion === true, JSON.stringify(reducedResize));
+    await session.setMediaReducedMotion(false);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
     /* Hide/restore interface + Escape handling. */
     await session.setViewport(1440, 900, false, 1);
@@ -2134,6 +2901,147 @@ async function main() {
     await delay(400);
     report.performance = perfDesktop;
 
+    /* ================================================================== */
+    /*  Phase 10 – M12-C accessibility and production robustness          */
+    /* ================================================================== */
+    console.log('\n=== Phase 10: accessibility and production robustness ===');
+    await session.setViewport(1440, 900, false, 1);
+    await delay(250);
+
+    /* Closing the panel from inside returns focus to the panel toggle. */
+    await openPanel();
+    await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    const focusBeforeClose = await session.evaluate(`(() => ({
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      active: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.visualPreset : '',
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-panel\"]').click()");
+    await delay(140);
+    const focusAfterClose = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-panel').hidden,
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      onPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+      expanded: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('closing the panel from a focused control returns focus to the panel toggle', focusBeforeClose.insidePanel && focusBeforeClose.active === 'cosmic-dream' && focusAfterClose.panelHidden && !focusAfterClose.insidePanel && focusAfterClose.onPanelToggle && focusAfterClose.expanded === 'false', JSON.stringify({ focusBeforeClose, focusAfterClose }));
+
+    /* Computed contrast for informational text and restore button visibility. */
+    await openPanel();
+    const contrastState = await session.evaluate(`(() => {
+      const root = document.querySelector('[data-cinema]');
+      const parse = (value) => {
+        const m = /rgba?\\(\\s*(\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([0-9.]+))?\\)/.exec(value);
+        if (!m) return null;
+        return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+      };
+      const channel = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const lum = (c) => 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+      const surface = [18, 35, 76];
+      const surfaceLum = lum({ r: surface[0], g: surface[1], b: surface[2] });
+      const selectors = ['.cinema-time--total', '.cinema-dock__scene', '.cinema-panel__label', '.cinema-scene__num', '.cinema-scene__time', '.cinema-music__hint', '.cinema-music__subnote', '.cinema-soundtrack__num', '.cinema-soundtrack__meta', '.cinema-music__readout', '.cinema-music__segment-control-label', '.cinema-reactive__sublabel'];
+      const samples = selectors.map((selector) => {
+        const el = root.querySelector(selector);
+        if (!el) return { selector, missing: true };
+        const cs = getComputedStyle(el);
+        const fg = parse(cs.color);
+        if (!fg) return { selector, missing: true, color: cs.color };
+        const mixed = {
+          r: fg.r * fg.a + surface[0] * (1 - fg.a),
+          g: fg.g * fg.a + surface[1] * (1 - fg.a),
+          b: fg.b * fg.a + surface[2] * (1 - fg.a),
+        };
+        const l = lum(mixed);
+        const contrast = (Math.max(l, surfaceLum) + 0.05) / (Math.min(l, surfaceLum) + 0.05);
+        return { selector, alpha: fg.a, contrast: +contrast.toFixed(2) };
+      });
+      const restore = getComputedStyle(root.querySelector('[data-action="restore"]'));
+      return { samples, restoreOpacity: Number(restore.opacity) };
+    })()`);
+    check('computed informational text colors meet WCAG AA contrast and restore control stays visible', contrastState.samples.every((s) => !s.missing && s.alpha >= 0.62 && s.contrast >= 4.5) && contrastState.restoreOpacity >= 0.8, JSON.stringify(contrastState));
+    await closePanel();
+    await delay(100);
+
+    /* Corrupted storage values fall back to defaults on reload. */
+    await session.evaluate(`(() => {
+      localStorage.setItem('crystalbloom.visualSettings.v1', '{broken');
+      localStorage.setItem('crystalbloom.visualSettings.custom.v1', '42');
+      localStorage.setItem('crystalbloom.audioReactive.v1', 'null');
+      return true;
+    })()`);
+    await session.navigate(`${base}/index.html?phase=10-corrupt`);
+    const corruptBoot = await session.evaluate(`(() => {
+      const visual = document.querySelector('[data-visual]');
+      const settings = window.__cb.m.controls.getVisualSettings();
+      return {
+        visualPreset: settings.preset,
+        datasetPreset: visual.dataset.preset,
+        pressed: [...visual.querySelectorAll('[data-visual-preset]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.visualPreset),
+        restoreDisabled: visual.querySelector('[data-action="visual-restore"]').disabled,
+        reactivePressed: document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed'),
+        reactivePreset: [...document.querySelectorAll('[data-reactive-preset]')].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.reactivePreset,
+        reactiveIntensity: document.querySelector('[data-reactive-intensity]').value,
+      };
+    })()`);
+    check('corrupted stored settings boot safely to neutral defaults without throwing', corruptBoot.visualPreset === 'crystal-paradise' && corruptBoot.datasetPreset === 'crystal-paradise' && corruptBoot.pressed.join(',') === 'crystal-paradise' && corruptBoot.restoreDisabled === true && corruptBoot.reactivePressed === 'true' && corruptBoot.reactivePreset === 'balanced' && corruptBoot.reactiveIntensity === '60', JSON.stringify(corruptBoot));
+
+    /* Storage API failures during interaction are caught and never break UI state. */
+    const storageFailure = await session.evaluate(`(async () => {
+      const proto = Storage.prototype;
+      const original = { getItem: proto.getItem, setItem: proto.setItem, removeItem: proto.removeItem };
+      const thrown = [];
+      const click = (selector) => {
+        const el = document.querySelector(selector);
+        if (!el) return false;
+        el.click();
+        return true;
+      };
+      click('[data-action="toggle-panel"]');
+      await new Promise((resolve) => setTimeout(resolve, 160));
+      proto.getItem = function () { throw new Error('blocked getItem'); };
+      proto.setItem = function () { throw new Error('blocked setItem'); };
+      proto.removeItem = function () { throw new Error('blocked removeItem'); };
+      let result = {};
+      try {
+        click('[data-visual-preset="cosmic-dream"]');
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        click('[data-reactive-preset="expressive"]');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed') === 'true') {
+          click('[data-reactive-toggle]');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        click('[data-action="visual-reset"]');
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        result = {
+          visualPreset: window.__cb.m.controls.getVisualSettings().preset,
+          datasetPreset: document.querySelector('[data-visual]').dataset.preset,
+          badge: document.querySelector('[data-visual-active]').textContent.trim(),
+          reactivePressed: document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed'),
+          reactivePreset: [...document.querySelectorAll('[data-reactive-preset]')].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.reactivePreset,
+        };
+      } catch (error) {
+        thrown.push(String(error && error.message || error));
+      } finally {
+        proto.getItem = original.getItem;
+        proto.setItem = original.setItem;
+        proto.removeItem = original.removeItem;
+      }
+      if (document.querySelector('#cinema-panel').hidden === false) click('[data-action="toggle-panel"]');
+      return {
+        thrown,
+        ...result,
+        rawVisualAfter: localStorage.getItem('crystalbloom.visualSettings.v1'),
+        rawReactiveAfter: localStorage.getItem('crystalbloom.audioReactive.v1'),
+      };
+    })()`);
+    check('storage failures during interaction are caught and the UI keeps working in memory', storageFailure.thrown.length === 0 && session.errors.length === 0 && storageFailure.visualPreset === 'crystal-paradise' && storageFailure.datasetPreset === 'crystal-paradise' && storageFailure.badge === 'Crystal Paradise' && storageFailure.reactivePressed === 'false' && storageFailure.reactivePreset === 'expressive' && storageFailure.rawVisualAfter === '{broken' && storageFailure.rawReactiveAfter === 'null', JSON.stringify({ storageFailure, pageErrors: session.errors }));
+    await session.evaluate(`(() => {
+      localStorage.removeItem('crystalbloom.visualSettings.v1');
+      localStorage.removeItem('crystalbloom.visualSettings.custom.v1');
+      localStorage.removeItem('crystalbloom.audioReactive.v1');
+      return true;
+    })()`);
+
     /* Final error and warning sweep. Chrome emits a readback performance
        hint because this harness samples the live canvas with getImageData;
        that hint is produced by the probe, not by the application. */
@@ -2142,6 +3050,7 @@ async function main() {
     const harnessWarnings = consoleWarnings.filter((entry) => readbackHint.test(entry));
     check('no console or runtime errors across the full browser session', pageErrors.length === 0, [...new Set(pageErrors)].slice(0, 5).join(' | '));
     check('no application console warnings across the full browser session', appWarnings.length === 0, [...new Set(appWarnings)].slice(0, 5).join(' | '));
+    check('no failed or missing asset requests across the full browser session', networkFailures.length === 0, [...new Set(networkFailures)].slice(0, 5).join(' | '));
 
     report.finishedAt = new Date().toISOString();
     report.screenshots = screenshots;
@@ -2150,6 +3059,7 @@ async function main() {
     report.consoleErrors = [...new Set(pageErrors)];
     report.consoleWarnings = [...new Set(appWarnings)];
     report.harnessWarnings = [...new Set(harnessWarnings)];
+    report.networkFailures = [...new Set(networkFailures)];
     report.totals = {
       total: results.length,
       passed: results.filter((r) => r.ok).length,

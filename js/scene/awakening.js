@@ -1,6 +1,12 @@
 import { clamp, createRng, gaussian } from '../core/random.js?v=9';
-import { COLORS, rgba } from './palette.js?v=9';
-import { starSprite } from './sprites.js?v=9';
+import { COLORS, rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilter,
+  getBakeFilters,
+  gradeRgba,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
+import { starSprite } from './sprites.js?v=12';
 
 const TAU = Math.PI * 2;
 
@@ -261,6 +267,41 @@ function getCoreGlow() {
   return canvas;
 }
 
+/* M12-A: filtered variants of awakening's private sprites. */
+const awakeningVariants = new Map();
+
+function bakedAwakeningVariant(filter, key, base) {
+  let keys = awakeningVariants.get(filter);
+  if (!keys) {
+    keys = new Map();
+    awakeningVariants.set(filter, keys);
+    while (awakeningVariants.size > 6) {
+      awakeningVariants.delete(awakeningVariants.keys().next().value);
+    }
+  }
+  let canvas = keys.get(key);
+  if (!canvas) {
+    canvas = bakeCanvasFilter(base, filter);
+    keys.set(key, canvas);
+  }
+  return canvas;
+}
+
+function dustSpriteFor(tintName, filter) {
+  const base = sparkDustSprite(tintName);
+  return filter ? bakedAwakeningVariant(filter, `d:${tintName}`, base) : base;
+}
+
+function flakeSpriteFor(variant, tintName, filter) {
+  const base = snowflakeSprite(variant, tintName);
+  return filter ? bakedAwakeningVariant(filter, `s:${variant}:${tintName}`, base) : base;
+}
+
+function coreGlowFor(filter) {
+  const base = getCoreGlow();
+  return filter ? bakedAwakeningVariant(filter, 'c', base) : base;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Geometry helpers                                                   */
 /* ------------------------------------------------------------------ */
@@ -447,6 +488,27 @@ export function createAwakening() {
   let cy = 0;
   let unit = 1;
   let particles = [];
+  /* M12-A: active colour filter during a baked pass (empty when neutral). */
+  let activeBake = '';
+
+  function gradedAwake(rgb, alpha) {
+    return activeBake ? gradeRgba(activeBake, rgb, alpha) : rgba(rgb, alpha);
+  }
+
+  function particleSprite(p) {
+    if (!activeBake) return p.sprite;
+    if (p.spriteFilter === activeBake) return p.spriteBaked;
+    let baked;
+    if (p.spriteKind === 'dust') baked = dustSpriteFor(p.spriteTint, activeBake);
+    else if (p.spriteKind === 'flake') {
+      baked = flakeSpriteFor(p.spriteVariant, p.spriteTint, activeBake);
+    } else {
+      baked = starSprite(p.spriteTint, activeBake);
+    }
+    p.spriteFilter = activeBake;
+    p.spriteBaked = baked;
+    return baked;
+  }
 
   /* Scratch objects reused every frame. No per-particle allocations. */
   const poseA = { x: 0, y: 0 };
@@ -494,6 +556,9 @@ export function createAwakening() {
       particles.push({
         kind,
         sprite: options.sprite,
+        spriteKind: options.spriteKind,
+        spriteTint: options.spriteTint,
+        spriteVariant: options.spriteVariant || 0,
         size: options.size,
         alpha: options.alpha,
         phase: rng() * TAU,
@@ -569,6 +634,8 @@ export function createAwakening() {
 
       addParticle(0, {
         sprite: sparkDustSprite(tint),
+        spriteKind: 'dust',
+        spriteTint: tint,
         size: sizeBase * unit,
         alpha: clamp(alphaBase * target.boost, 0, 1),
         tx: target.x,
@@ -606,6 +673,9 @@ export function createAwakening() {
       const particleIndex = particles.length;
       addParticle(1, {
         sprite: snowflakeSprite(variant, tint),
+        spriteKind: 'flake',
+        spriteTint: tint,
+        spriteVariant: variant,
         size: (14 + rng() * 8.5) * targetWeight * unit,
         alpha: clamp(0.78 + rng() * 0.2, 0, 1),
         tx: target.x,
@@ -636,6 +706,8 @@ export function createAwakening() {
 
       addParticle(2, {
         sprite: starSprite(tint),
+        spriteKind: 'star',
+        spriteTint: tint,
         size: (12 + rng() * 9) * unit,
         alpha: 0.38 + rng() * 0.28,
         tx: target.x,
@@ -777,6 +849,7 @@ export function createAwakening() {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = clamp(amount * 0.5 * pulse, 0, 1);
+    if (activeBake) ctx.filter = activeBake;
     ctx.drawImage(getCoreGlow(), ox - size / 2, oy - size / 2, size, size);
     ctx.restore();
   }
@@ -828,7 +901,7 @@ export function createAwakening() {
      * compete with the motes; they simply help the rim sparkles bloom.
      */
     ctx.lineWidth = Math.max(2, radius * 0.085);
-    ctx.strokeStyle = rgba([118, 168, 255], 0.1 * alpha);
+    ctx.strokeStyle = gradedAwake([118, 168, 255], 0.1 * alpha);
     for (const whorl of [FLOWER_WHORLS.outer, FLOWER_WHORLS.inner]) {
       for (let i = 0; i < PETAL_STEPS; i += 1) {
         tracePetal(whorl, i);
@@ -837,7 +910,7 @@ export function createAwakening() {
     }
 
     ctx.lineWidth = Math.max(1.2, radius * 0.022);
-    ctx.strokeStyle = rgba([184, 222, 255], 0.075 * alpha);
+    ctx.strokeStyle = gradedAwake([184, 222, 255], 0.075 * alpha);
     for (const whorl of [FLOWER_WHORLS.outer, FLOWER_WHORLS.inner]) {
       for (let i = 0; i < PETAL_STEPS; i += 1) {
         tracePetal(whorl, i);
@@ -868,6 +941,9 @@ export function createAwakening() {
     ctx.globalAlpha = clamp(amount, 0, 1);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    /* The crystal bud keeps per-operation filtering for exact additive
+       compositing over its overlapping glass facets. */
+    if (activeBake) ctx.filter = activeBake;
 
     /* Translucent glass facets. */
     for (const facet of BUD_FACETS) {
@@ -1028,7 +1104,7 @@ export function createAwakening() {
     const sy = cy + poseA.y * radius;
     const size = p.size * (0.9 + 0.1 * twinkle);
     ctx.globalAlpha = alpha;
-    ctx.drawImage(p.sprite, sx - size * 0.5, sy - size * 0.5, size, size);
+    ctx.drawImage(particleSprite(p), sx - size * 0.5, sy - size * 0.5, size, size);
   }
 
   function drawLayer(ctx, time, pointerX, pointerY, cursor, wantFront) {
@@ -1043,7 +1119,9 @@ export function createAwakening() {
     const burstOut = smoothstep(AWAKENING.bloomStart + 0.45, AWAKENING.bloomStart + 1.35, t);
     const releaseBoost = 1 + 0.42 * burstIn * (1 - burstOut);
 
+    activeBake = isSceneBakeEnabled() ? getBakeFilters().flower : '';
     ctx.save();
+    if (activeBake) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'lighter';
 
     if (!wantFront) {
@@ -1062,6 +1140,7 @@ export function createAwakening() {
     }
 
     ctx.restore();
+    activeBake = '';
   }
 
   function drawBack(ctx, time, pointerX = 0, pointerY = 0, cursor = null, reduceMotion = false) {

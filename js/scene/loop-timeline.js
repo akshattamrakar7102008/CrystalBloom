@@ -1,4 +1,4 @@
-import { MAGICAL } from './magical-lake.js?v=13';
+import { MAGICAL } from './magical-lake.js?v=16';
 
 /*
  * Milestone 9 — seamless loop clock and return choreography.

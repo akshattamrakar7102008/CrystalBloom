@@ -1,6 +1,11 @@
 import { clamp, createNoise1D, fbm1D } from '../core/random.js?v=9';
-import { flowerLayoutFor } from './flower.js?v=14';
-import { mixColor, rgba } from './palette.js?v=9';
+import { flowerLayoutFor } from './flower.js?v=18';
+import { mixColor, rgba } from './palette.js?v=10';
+import {
+  bakeCanvasFilterInto,
+  getBakeFilters,
+  isSceneBakeEnabled,
+} from './sprite-bake.js?v=3';
 
 const OVERSCAN = 1.07;
 const REGION_TOP = 0.14;
@@ -364,6 +369,27 @@ export function createMountains() {
   let regionH = 0;
   let layers = [];
 
+  /* M12-A: pre-filtered range variants, rebaked only on preset/resize change. */
+  let bakedLayers = [];
+  let bakedTargets = [];
+  let bakedFilter = null;
+  let bakedSource = null;
+
+  function ensureBaked() {
+    const filter = getBakeFilters().environment;
+    if (filter === bakedFilter && bakedSource === layers) return;
+    bakedFilter = filter;
+    bakedSource = layers;
+    if (!filter) {
+      bakedLayers = layers.map((layer) => layer.canvas);
+      return;
+    }
+    for (let i = 0; i < layers.length; i += 1) {
+      bakedTargets[i] = bakeCanvasFilterInto(bakedTargets[i], layers[i].canvas, filter);
+    }
+    bakedLayers = bakedTargets.slice(0, layers.length);
+  }
+
   function resize(nextWidth, nextHeight, nextDpr) {
     width = nextWidth;
     height = nextHeight;
@@ -407,7 +433,11 @@ export function createMountains() {
   function draw(ctx, time, progress, pointerX, pointerY, presence = 1) {
     if (!layers.length || progress <= 0.001 || presence <= 0.001) return;
 
+    const baking = isSceneBakeEnabled();
+    if (baking) ensureBaked();
+
     ctx.save();
+    if (baking) ctx.filter = 'none';
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
@@ -434,7 +464,7 @@ export function createMountains() {
         (1 - appear) * (14 + i * 4) * unit;
 
       ctx.globalAlpha = appear * layer.spec.alpha * presence;
-      ctx.drawImage(layer.canvas, left + dx, regionTop + dy, overW, regionH);
+      ctx.drawImage(baking ? bakedLayers[i] : layer.canvas, left + dx, regionTop + dy, overW, regionH);
     }
 
     ctx.restore();

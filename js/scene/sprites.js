@@ -1,9 +1,16 @@
-import { COLORS, rgba } from './palette.js?v=9';
+import { COLORS, rgba } from './palette.js?v=10';
+import { bakeCanvasFilter } from './sprite-bake.js?v=3';
 
 /**
  * Every luminous element is pre-rendered once into a small offscreen canvas.
  * The animation loop only composites these sprites, which keeps the scene
  * smooth even with thousands of live particles.
+ *
+ * M12-A: every factory accepts an optional colour filter. Filtered consumers
+ * (graded presets) request a pre-baked variant so the animation loop blits
+ * it without a per-operation canvas filter; unfiltered consumers never pass
+ * one and keep the exact original sprite. Colour filters preserve alpha, so
+ * a baked variant is pixel-equivalent to filtering the draw operation.
  */
 const TAU = Math.PI * 2;
 const cache = new Map();
@@ -17,6 +24,35 @@ function getSprite(key, factory) {
   return sprite;
 }
 
+/* A few generations of baked variants are kept (the scene uses an
+   environment filter and a flower filter simultaneously, so a single global
+   generation would thrash every frame). Older generations are evicted so
+   dragging a slider cannot grow the cache without bound. */
+const VARIANT_MAX_GENERATIONS = 6;
+const variantGenerations = new Map();
+
+function getVariantSprite(baseKey, factory, filter) {
+  if (!filter) return getSprite(baseKey, factory);
+  let keys = variantGenerations.get(filter);
+  if (!keys) {
+    keys = [];
+    variantGenerations.set(filter, keys);
+    while (variantGenerations.size > VARIANT_MAX_GENERATIONS) {
+      const oldest = variantGenerations.keys().next().value;
+      for (const key of variantGenerations.get(oldest)) cache.delete(key);
+      variantGenerations.delete(oldest);
+    }
+  }
+  const variantKey = `${baseKey}|${filter}`;
+  let sprite = cache.get(variantKey);
+  if (!sprite) {
+    sprite = bakeCanvasFilter(getSprite(baseKey, factory), filter);
+    cache.set(variantKey, sprite);
+    keys.push(variantKey);
+  }
+  return sprite;
+}
+
 function surface(size) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -24,8 +60,8 @@ function surface(size) {
   return canvas;
 }
 
-export function dotSprite(tint) {
-  return getSprite(`dot:${tint}`, () => {
+export function dotSprite(tint, filter = '') {
+  return getVariantSprite(`dot:${tint}`, () => {
     const size = 48;
     const canvas = surface(size);
     const ctx = canvas.getContext('2d');
@@ -44,11 +80,11 @@ export function dotSprite(tint) {
     ctx.arc(c, c, c, 0, TAU);
     ctx.fill();
     return canvas;
-  });
+  }, filter);
 }
 
-export function starSprite(tint) {
-  return getSprite(`star:${tint}`, () => {
+export function starSprite(tint, filter = '') {
+  return getVariantSprite(`star:${tint}`, () => {
     const size = 128;
     const canvas = surface(size);
     const ctx = canvas.getContext('2d');
@@ -69,11 +105,11 @@ export function starSprite(tint) {
     ctx.arc(c, c, c, 0, TAU);
     ctx.fill();
     return canvas;
-  });
+  }, filter);
 }
 
-export function glowSprite(tint) {
-  return getSprite(`glow:${tint}`, () => {
+export function glowSprite(tint, filter = '') {
+  return getVariantSprite(`glow:${tint}`, () => {
     const size = 160;
     const canvas = surface(size);
     const ctx = canvas.getContext('2d');
@@ -92,7 +128,7 @@ export function glowSprite(tint) {
     ctx.arc(c, c, c, 0, TAU);
     ctx.fill();
     return canvas;
-  });
+  }, filter);
 }
 
 function drawFlareRay(ctx, angle, length, halfWidth, alpha, tint) {
@@ -119,8 +155,8 @@ function drawFlareRay(ctx, angle, length, halfWidth, alpha, tint) {
   ctx.restore();
 }
 
-export function flareSprite(tint) {
-  return getSprite(`flare:${tint}`, () => {
+export function flareSprite(tint, filter = '') {
+  return getVariantSprite(`flare:${tint}`, () => {
     const size = 192;
     const canvas = surface(size);
     const ctx = canvas.getContext('2d');
@@ -146,7 +182,7 @@ export function flareSprite(tint) {
     drawFlareRay(ctx, -Math.PI / 4, 40, 1.5, 0.38, tint);
 
     return canvas;
-  });
+  }, filter);
 }
 
 function drawCrystalRay(ctx, { length, width, alpha = 1, start = 0 }, tint) {
@@ -291,8 +327,8 @@ function paintEightFold(ctx, tint) {
   ctx.stroke();
 }
 
-export function crystalSprite(variant, tint) {
-  return getSprite(`crystal:${variant}:${tint}`, () => {
+export function crystalSprite(variant, tint, filter = '') {
+  return getVariantSprite(`crystal:${variant}:${tint}`, () => {
     const size = 192;
     const canvas = surface(size);
     const ctx = canvas.getContext('2d');
@@ -307,5 +343,5 @@ export function crystalSprite(variant, tint) {
 
     paintCrystalCore(ctx, tint);
     return canvas;
-  });
+  }, filter);
 }
