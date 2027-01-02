@@ -2,7 +2,7 @@ import { createLoop } from './core/loop.js?v=10';
 import { clamp } from './core/random.js?v=9';
 import { createCosmicScene } from './scene/cosmic-scene.js?v=17';
 import { createLoopTimeline } from './scene/loop-timeline.js?v=15';
-import { createCinematicInterface } from './ui/controls.js?v=27';
+import { createCinematicInterface } from './ui/controls.js?v=31';
 import { createMusicEngine } from './audio/music-engine.js?v=21';
 import {
   VISUAL_CUSTOM_PRESET,

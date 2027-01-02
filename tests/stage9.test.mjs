@@ -823,11 +823,24 @@ test('visual settings panel template offers presets, schema groups and accessibl
   assert.match(controls, /data-action="visual-restore"/);
   assert.match(controls, /data-action="visual-reset"/);
 
-  /* Panel placement stays inside the existing cinematic panel, before reactive/music. */
+  /* M13-A/M13-B: visual settings and the Music surface are mounted as
+     dedicated floating surfaces outside the bottom cinema panel. */
+  const visualShellIndex = controls.indexOf('class="cinema-visual-shell"');
   const visualIndex = controls.indexOf('data-visual\n');
+  const musicShellIndex = controls.indexOf('class="cinema-music-shell"');
+  const mainIndex = controls.indexOf('data-cinema-main');
+  const bottomPanelIndex = controls.indexOf('class="cinema-panel"');
   const reactiveIndex = controls.indexOf('data-reactive\n');
   const musicIndex = controls.indexOf('class="cinema-music"');
-  assert.ok(visualIndex > 0 && reactiveIndex > visualIndex && musicIndex > reactiveIndex);
+  assert.ok(visualShellIndex > 0 && visualIndex > visualShellIndex && musicShellIndex > visualIndex);
+  assert.ok(musicShellIndex < mainIndex && mainIndex < bottomPanelIndex);
+  assert.ok(reactiveIndex > musicShellIndex && musicIndex > reactiveIndex && mainIndex > musicIndex);
+  assert.ok(controls.indexOf('data-visual-panel') < mainIndex, 'floating visual panel is mounted outside the bottom panel');
+  assert.ok(controls.indexOf('data-music-panel') < mainIndex, 'floating music panel is mounted outside the bottom panel');
+  const bottomPanelBlock = controls.slice(bottomPanelIndex, controls.indexOf('class="cinema-captions"'));
+  assert.equal(bottomPanelBlock.includes('data-visual'), false);
+  assert.equal(bottomPanelBlock.includes('data-reactive'), false);
+  assert.equal(bottomPanelBlock.includes('data-music'), false);
 
   /* Actions sync the renderer through the main-owned clock APIs. */
   assert.match(controls, /clock\.setVisualSettings\(normalized\)/);

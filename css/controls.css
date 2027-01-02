@@ -2843,6 +2843,7 @@
 
   .cinema-reactive__body {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 9px;
   }
@@ -2886,8 +2887,207 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  padding-top: 14px;
-  border-top: 1px solid rgba(148, 205, 255, 0.12);
+}
+
+/* M13-A: shared visual-surface geometry tokens (safe edges and bloom
+   clearance). Portrait keeps the panel in the top strip beside the toggle so
+   the central bloom stays visible. */
+.cinema {
+  --visual-edge-default: 20px;
+  --visual-edge-compact: 10px;
+  --visual-toggle-size: 44px;
+  --visual-shell-gap: 8px;
+  --visual-panel-gap: 14px;
+  --visual-panel-bloom-gap: 12px;
+  --visual-panel-max-width: 430px;
+  --visual-panel-max-height: 620px;
+  --visual-panel-min-height: 96px;
+  --visual-panel-landscape-reserve: 202px;
+  --visual-panel-short-reserve: 174px;
+  --visual-bloom-half-x: 38.6835vw;
+  --visual-bloom-half-y: 29.2485vh;
+  --visual-bloom-half: min(var(--visual-bloom-half-x), var(--visual-bloom-half-y));
+  --visual-bloom-space-x: 71.75615vw;
+  --visual-bloom-space-y: 54.25465vh;
+  --visual-bloom-space-below: min(var(--visual-bloom-space-x), var(--visual-bloom-space-y));
+  --visual-bloom-floor-min: 8px;
+  --visual-bloom-floor-vh: 1.2vh;
+  --visual-bloom-floor: max(var(--visual-bloom-floor-min), var(--visual-bloom-floor-vh));
+  --visual-bloom-cy-default: 36dvh;
+  --visual-bloom-cy-tall: 46dvh;
+  --visual-bloom-cy: min(
+    var(--visual-bloom-cy-default),
+    calc(100dvh - var(--visual-bloom-space-below) - var(--visual-bloom-floor))
+  );
+  --visual-bloom-top: calc(var(--visual-bloom-cy) - var(--visual-bloom-half));
+  --visual-edge-left: max(var(--visual-edge-default), env(safe-area-inset-left, 0px));
+  --visual-edge-right: max(var(--visual-edge-default), env(safe-area-inset-right, 0px));
+  --visual-edge-top: calc(var(--visual-edge-default) + env(safe-area-inset-top, 0px));
+  --visual-panel-landscape-width: min(
+    var(--visual-panel-max-width),
+    calc(
+      50vw - var(--visual-bloom-half) - var(--visual-edge-left) -
+        var(--visual-panel-gap)
+    )
+  );
+  --visual-panel-landscape-max-height: min(
+    var(--visual-panel-max-height),
+    calc(
+      100dvh - var(--visual-panel-landscape-reserve) -
+        env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    )
+  );
+  --visual-panel-short-max-height: calc(
+    100dvh - var(--visual-panel-short-reserve) -
+      env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  --visual-panel-portrait-max-height: max(
+    var(--visual-panel-min-height),
+    calc(
+      var(--visual-bloom-top) - var(--visual-edge-top) -
+        var(--visual-panel-bloom-gap)
+    )
+  );
+}
+
+/* Matches flowerLayoutFor's taller-portrait framing (height > width * 1.3). */
+@media (orientation: portrait) and (max-aspect-ratio: 10/13) {
+  .cinema {
+    --visual-bloom-cy: min(
+      var(--visual-bloom-cy-tall),
+      calc(100dvh - var(--visual-bloom-space-below) - var(--visual-bloom-floor))
+    );
+  }
+}
+
+/* M13-A: dedicated top-left visual settings toggle and floating surface. */
+.cinema-visual-shell {
+  position: absolute;
+  top: var(--visual-edge-top);
+  left: var(--visual-edge-left);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--visual-shell-gap);
+  max-width: calc(
+    100% - var(--visual-edge-left) - var(--visual-edge-right)
+  );
+  pointer-events: none;
+  transition:
+    opacity 0.28s var(--ease-out-cinematic),
+    transform 0.28s var(--ease-out-cinematic),
+    visibility 0s linear 0s;
+}
+
+.cinema.is-concealed .cinema-visual-shell {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 0.28s var(--ease-out-cinematic),
+    transform 0.28s var(--ease-out-cinematic),
+    visibility 0s linear 0.28s;
+}
+
+.cinema.is-concealed .cinema-visual-shell > * {
+  pointer-events: none;
+}
+
+.cinema-visual-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: var(--visual-toggle-size);
+  min-height: var(--visual-toggle-size);
+  padding: 0 14px;
+  border: 1px solid rgba(148, 205, 255, 0.2);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(138, 194, 255, 0.09), rgba(6, 14, 34, 0.52) 45%),
+    rgba(3, 8, 22, 0.64);
+  color: rgba(224, 244, 255, 0.82);
+  font: inherit;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(220, 242, 255, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.cinema-visual-toggle svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.cinema-visual-toggle:hover,
+.cinema-visual-toggle[aria-expanded="true"] {
+  border-color: rgba(169, 220, 255, 0.42);
+  background:
+    linear-gradient(180deg, rgba(138, 194, 255, 0.16), rgba(6, 14, 34, 0.58) 45%),
+    rgba(5, 12, 30, 0.72);
+  color: #f4fbff;
+}
+
+.cinema-visual-toggle[aria-expanded="true"] {
+  box-shadow:
+    0 0 26px rgba(110, 179, 255, 0.18),
+    inset 0 1px 0 rgba(220, 242, 255, 0.12);
+}
+
+.cinema-visual-panel {
+  container-type: inline-size;
+  container-name: visual-panel;
+  width: var(--visual-panel-landscape-width);
+  max-height: var(--visual-panel-landscape-max-height);
+  margin: 0;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(148, 205, 255, 0.17);
+  border-radius: 20px;
+  background:
+    linear-gradient(160deg, rgba(18, 35, 76, 0.76), rgba(3, 8, 22, 0.76)),
+    rgba(3, 8, 22, 0.78);
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(220, 242, 255, 0.08);
+  scrollbar-color: rgba(148, 205, 255, 0.3) transparent;
+  scrollbar-width: thin;
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  pointer-events: auto;
+  animation: cinema-visual-panel-in 0.26s var(--ease-out-cinematic) both;
+}
+
+.cinema-visual-panel[hidden] {
+  display: none;
+}
+
+@keyframes cinema-visual-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.992);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .cinema-visual__head {
@@ -3169,10 +3369,125 @@
   opacity: 0.42;
 }
 
+/* The floating panel is at most 430px wide (about 400px of content), so the
+   compact layout applies across desktop, tablet and phone viewports. */
+@container visual-panel (max-width: 420px) {
+  .cinema-visual__preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cinema-visual__groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cinema-visual__actions {
+    flex-direction: column;
+  }
+
+  .cinema-visual__actions .cinema-chip {
+    width: 100%;
+  }
+}
+
+.cinema.is-reduced-motion .cinema-visual-shell,
+.cinema.is-reduced-motion .cinema-visual-toggle,
+.cinema.is-reduced-motion .cinema-visual-panel,
+.cinema.is-reduced-motion .cinema-visual-panel *,
+.cinema.is-reduced-motion .cinema-visual-panel *::before,
+.cinema.is-reduced-motion .cinema-visual-panel *::after,
 .cinema.is-reduced-motion .cinema-visual *,
 .cinema.is-reduced-motion .cinema-visual *::before,
 .cinema.is-reduced-motion .cinema-visual *::after {
+  animation: none !important;
   transition: none !important;
+}
+
+@media (max-width: 680px) {
+  .cinema {
+    --visual-edge-left: max(var(--visual-edge-compact), env(safe-area-inset-left, 0px));
+    --visual-edge-right: max(var(--visual-edge-compact), env(safe-area-inset-right, 0px));
+    --visual-edge-top: calc(var(--visual-edge-compact) + env(safe-area-inset-top, 0px));
+  }
+
+  .cinema-visual-toggle {
+    width: var(--visual-toggle-size);
+    padding: 0;
+  }
+
+  .cinema-visual-toggle__label {
+    display: none;
+  }
+}
+
+/* Landscape: stack both caption halves in the right column so the open visual
+   panel and the central bloom stay clear while captions remain readable. */
+@media (orientation: landscape) {
+  .cinema.is-visual-open .cinema-captions {
+    grid-template-columns: minmax(0, var(--caption-col));
+    justify-content: end;
+  }
+
+  .cinema.is-visual-open .cinema-captions__stage,
+  .cinema.is-visual-open .cinema-captions__line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cinema.is-visual-open .cinema-captions__half,
+  .cinema.is-visual-open .cinema-captions__half--left,
+  .cinema.is-visual-open .cinema-captions__half--right {
+    grid-column: 1;
+    text-align: right;
+  }
+
+  .cinema.is-visual-open .cinema-captions__stage::before {
+    background: radial-gradient(
+      ellipse 46% 78% at 94% 50%,
+      rgba(4, 11, 30, 0.54),
+      rgba(4, 11, 30, 0.18) 54%,
+      transparent 76%
+    );
+  }
+}
+
+@media (orientation: portrait) {
+  .cinema {
+    --visual-edge-left: max(var(--visual-edge-compact), env(safe-area-inset-left, 0px));
+    --visual-edge-right: max(var(--visual-edge-compact), env(safe-area-inset-right, 0px));
+    --visual-edge-top: calc(var(--visual-edge-compact) + env(safe-area-inset-top, 0px));
+  }
+
+  .cinema-visual-shell {
+    top: var(--visual-edge-top);
+    left: var(--visual-edge-left);
+    right: var(--visual-edge-right);
+    max-width: none;
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .cinema-visual-panel {
+    flex: 1 1 var(--visual-panel-max-width);
+    width: auto;
+    min-width: 0;
+    max-width: var(--visual-panel-max-width);
+    max-height: var(--visual-panel-portrait-max-height);
+  }
+
+  /* The compact top strip is shared with the toggle and the bloom sits
+     directly beneath it; hide captions only while the panel is open. */
+  .cinema.is-visual-open .cinema-captions {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .cinema {
+    --visual-edge-top: calc(var(--visual-edge-compact) + env(safe-area-inset-top, 0px));
+  }
+
+  .cinema-visual-panel {
+    max-height: var(--visual-panel-short-max-height);
+  }
 }
 
 @media (max-width: 680px) {
@@ -3239,6 +3554,10 @@
   touch-action: pan-y;
 }
 
+.cinema-visual__range {
+  touch-action: pan-y;
+}
+
 @media (pointer: coarse) {
   .cinema-speed,
   .cinema-chip,
@@ -3259,6 +3578,10 @@
   }
 
   .cinema-music__range {
+    height: 44px;
+  }
+
+  .cinema-visual__range {
     height: 44px;
   }
 
@@ -3290,6 +3613,25 @@
   }
 }
 
+@media (pointer: coarse) {
+  /* Nested action groups otherwise override the base chip/step 44px minimum. */
+  .cinema-speed {
+    min-width: 44px;
+  }
+
+  .cinema-lyric-line__btn {
+    min-width: 44px;
+  }
+
+  .cinema-visual__actions .cinema-chip,
+  .cinema-music__actions .cinema-chip,
+  .cinema-music__segment-actions .cinema-chip,
+  .cinema-music__custom-actions .cinema-chip,
+  .cinema-music__lyrics-actions .cinema-chip {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 680px) and (pointer: coarse) {
   .cinema-dock {
     padding-top: 8px;
@@ -3298,5 +3640,476 @@
 
   .cinema-dock__row {
     margin-top: 0;
+  }
+}
+
+/* ---- M13-B: dedicated top-right Music & Audio Reactive surface ----------- */
+
+.cinema {
+  --music-panel-max-width: var(--visual-panel-max-width);
+  --music-panel-gap: var(--visual-panel-gap);
+  --music-panel-landscape-width: min(
+    var(--music-panel-max-width),
+    calc(
+      50vw - var(--visual-bloom-half) - var(--visual-edge-right) -
+        var(--music-panel-gap)
+    )
+  );
+  --music-panel-landscape-max-height: calc(
+    var(--visual-panel-landscape-max-height) - var(--visual-toggle-size) -
+      var(--visual-shell-gap)
+  );
+  --music-panel-short-max-height: calc(
+    var(--visual-panel-short-max-height) - var(--visual-toggle-size) -
+      var(--visual-shell-gap)
+  );
+  --music-panel-portrait-max-height: var(--visual-panel-portrait-max-height);
+}
+
+.cinema-music-shell {
+  position: absolute;
+  top: var(--visual-edge-top);
+  right: var(--visual-edge-right);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--visual-shell-gap);
+  max-width: calc(100% - var(--visual-edge-left) - var(--visual-edge-right));
+  pointer-events: none;
+  transition:
+    opacity 0.28s var(--ease-out-cinematic),
+    transform 0.28s var(--ease-out-cinematic),
+    visibility 0s linear 0s;
+}
+
+.cinema.is-concealed .cinema-music-shell {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 0.28s var(--ease-out-cinematic),
+    transform 0.28s var(--ease-out-cinematic),
+    visibility 0s linear 0.28s;
+}
+
+.cinema.is-concealed .cinema-music-shell > * {
+  pointer-events: none;
+}
+
+.cinema-music-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: var(--visual-toggle-size);
+  min-height: var(--visual-toggle-size);
+  padding: 0 14px;
+  border: 1px solid rgba(148, 205, 255, 0.2);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(138, 194, 255, 0.09), rgba(6, 14, 34, 0.52) 45%),
+    rgba(3, 8, 22, 0.64);
+  color: rgba(224, 244, 255, 0.82);
+  font: inherit;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(220, 242, 255, 0.08);
+  /* The always-visible pill keeps a translucent glass fill without a
+     full-time backdrop-filter pass so desktop frame rate stays smooth. */
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.cinema-music-toggle svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.cinema-music-toggle:hover,
+.cinema-music-toggle[aria-expanded="true"] {
+  border-color: rgba(169, 220, 255, 0.42);
+  background:
+    linear-gradient(180deg, rgba(138, 194, 255, 0.16), rgba(6, 14, 34, 0.58) 45%),
+    rgba(5, 12, 30, 0.72);
+  color: #f4fbff;
+}
+
+.cinema-music-toggle[aria-expanded="true"] {
+  box-shadow:
+    0 0 26px rgba(110, 179, 255, 0.18),
+    inset 0 1px 0 rgba(220, 242, 255, 0.12);
+}
+
+.cinema-music-panel {
+  container-type: inline-size;
+  container-name: music-panel;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: var(--music-panel-landscape-width);
+  max-height: var(--music-panel-landscape-max-height);
+  margin: 0;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(148, 205, 255, 0.17);
+  border-radius: 20px;
+  background:
+    linear-gradient(160deg, rgba(18, 35, 76, 0.76), rgba(3, 8, 22, 0.76)),
+    rgba(3, 8, 22, 0.78);
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(220, 242, 255, 0.08);
+  scrollbar-color: rgba(148, 205, 255, 0.3) transparent;
+  scrollbar-width: thin;
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  pointer-events: auto;
+  animation: cinema-music-panel-in 0.26s var(--ease-out-cinematic) both;
+}
+
+.cinema-music-panel[hidden] {
+  display: none;
+}
+
+.cinema-music-panel > * {
+  flex: none;
+}
+
+.cinema-music-panel > .cinema-reactive {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@keyframes cinema-music-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.992);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* The floating surface is at most 430px wide, so keep music cards, actions
+   and the reactive controls compact at every viewport. */
+@container music-panel (max-width: 359px) {
+  .cinema-music__cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cinema-music__actions,
+  .cinema-music__custom-actions {
+    width: 100%;
+  }
+
+  .cinema-music__actions .cinema-chip,
+  .cinema-music__custom-actions .cinema-chip {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@container music-panel (min-width: 360px) {
+  .cinema-music__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cinema-music__actions,
+  .cinema-music__custom-actions {
+    width: 100%;
+  }
+
+  .cinema-music__actions .cinema-chip,
+  .cinema-music__custom-actions .cinema-chip {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
+.cinema.is-reduced-motion .cinema-music-shell,
+.cinema.is-reduced-motion .cinema-music-toggle,
+.cinema.is-reduced-motion .cinema-music-panel,
+.cinema.is-reduced-motion .cinema-music-panel *,
+.cinema.is-reduced-motion .cinema-music-panel *::before,
+.cinema.is-reduced-motion .cinema-music-panel *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (max-width: 680px) {
+  .cinema-music-toggle {
+    width: var(--visual-toggle-size);
+    padding: 0;
+  }
+
+  .cinema-music-toggle__label {
+    display: none;
+  }
+}
+
+/* Landscape: mirror the visual-panel caption reflow to the left column so the
+   open Music surface on the right and the central bloom stay clear. */
+@media (orientation: landscape) {
+  .cinema.is-music-open .cinema-captions {
+    grid-template-columns: minmax(0, var(--caption-col));
+    justify-content: start;
+  }
+
+  .cinema.is-music-open .cinema-captions__stage,
+  .cinema.is-music-open .cinema-captions__line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cinema.is-music-open .cinema-captions__half,
+  .cinema.is-music-open .cinema-captions__half--left,
+  .cinema.is-music-open .cinema-captions__half--right {
+    grid-column: 1;
+    text-align: left;
+  }
+
+  .cinema.is-music-open .cinema-captions__kind {
+    justify-self: start;
+    text-align: left;
+  }
+
+  .cinema.is-music-open .cinema-captions__stage::before {
+    background: radial-gradient(
+      ellipse 46% 78% at 6% 50%,
+      rgba(4, 11, 30, 0.54),
+      rgba(4, 11, 30, 0.18) 54%,
+      transparent 76%
+    );
+  }
+}
+
+/* Portrait: both toggles share the compact top strip (visual left, music
+   right). Each panel opens beside its toggle inside the strip between the
+   two toggles and stays above the bloom. */
+@media (orientation: portrait) {
+  .cinema-visual-shell {
+    padding-right: calc(var(--visual-toggle-size) + var(--visual-shell-gap));
+  }
+
+  .cinema-music-shell {
+    top: var(--visual-edge-top);
+    left: var(--visual-edge-left);
+    right: var(--visual-edge-right);
+    max-width: none;
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    padding-left: calc(var(--visual-toggle-size) + var(--visual-shell-gap));
+  }
+
+  .cinema-music-panel {
+    flex: 1 1 var(--music-panel-max-width);
+    width: auto;
+    min-width: 0;
+    max-width: var(--music-panel-max-width);
+    max-height: var(--music-panel-portrait-max-height);
+  }
+
+  /* The top strip is shared with the toggles and the bloom sits directly
+     beneath it; hide captions only while the Music surface is open. */
+  .cinema.is-music-open .cinema-captions {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .cinema-music-panel {
+    max-height: var(--music-panel-short-max-height);
+  }
+}
+
+/* ---- M13-C: minimal floating three-control dock -------------------------- */
+
+.cinema-dock {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid rgba(148, 205, 255, 0.2);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(138, 194, 255, 0.1), rgba(6, 14, 34, 0.52) 46%),
+    rgba(3, 8, 22, 0.66);
+  box-shadow:
+    0 16px 44px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(220, 242, 255, 0.1);
+  -webkit-backdrop-filter: blur(20px) saturate(1.22);
+  backdrop-filter: blur(20px) saturate(1.22);
+}
+
+.cinema-dock__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cinema-dock__control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(224, 244, 255, 0.86);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s var(--ease-out-cinematic);
+}
+
+.cinema-dock__control:hover:not(:disabled) {
+  color: #f4fbff;
+  background: rgba(148, 205, 255, 0.09);
+}
+
+.cinema-dock__control:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cinema-dock__control[aria-expanded="true"] {
+  border-color: rgba(169, 220, 255, 0.34);
+  background:
+    linear-gradient(180deg, rgba(169, 220, 255, 0.17), rgba(110, 179, 255, 0.08)),
+    rgba(148, 205, 255, 0.08);
+  color: #f5fbff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 22px rgba(110, 179, 255, 0.12);
+}
+
+.cinema-dock__control-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.2em;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(148, 205, 255, 0.12);
+  color: rgba(214, 238, 255, 0.9);
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.cinema-dock__control[aria-expanded="true"] .cinema-dock__control-value {
+  background: rgba(169, 220, 255, 0.2);
+  color: #f5fbff;
+}
+
+.cinema-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cinema-panel__section[hidden] {
+  display: none !important;
+}
+
+.cinema-panel__section--scenes .cinema-dock__row {
+  margin-top: 0;
+}
+
+.cinema-panel__section--speed .cinema-speed {
+  min-height: 44px;
+}
+
+.cinema-panel[data-panel-mode="speed"],
+.cinema-panel[data-panel-mode="view"] {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 12px 14px;
+}
+
+.cinema-panel[data-panel-mode="speed"] .cinema-panel__label,
+.cinema-panel[data-panel-mode="view"] .cinema-panel__label {
+  text-align: center;
+}
+
+.cinema.is-reduced-motion .cinema-dock__control,
+.cinema.is-reduced-motion .cinema-dock__control-value,
+.cinema.is-reduced-motion .cinema-panel__section {
+  transition: none !important;
+}
+
+@media (max-width: 680px) {
+  .cinema-dock {
+    padding: 4px;
+  }
+
+  .cinema-dock__control {
+    gap: 4px;
+    padding: 0 11px;
+    font-size: 0.68rem;
+  }
+
+  .cinema-dock__control-value {
+    padding: 2px 5px;
+    font-size: 0.61rem;
+  }
+
+  .cinema-panel[data-panel-mode="speed"],
+  .cinema-panel[data-panel-mode="view"] {
+    padding: 11px 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .cinema-dock {
+    padding: 3px;
+  }
+
+  .cinema-dock__controls {
+    gap: 0;
+  }
+
+  .cinema-dock__control {
+    gap: 3px;
+    padding: 0 8px;
+    font-size: 0.63rem;
+  }
+
+  .cinema-dock__control-value {
+    min-width: 2em;
+    padding: 2px 4px;
+    font-size: 0.57rem;
   }
 }

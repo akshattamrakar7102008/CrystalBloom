@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPORTS = path.join(ROOT, 'reports');
 const LABEL = process.argv[2] || 'run';
-const MAIN_MODULE = '/js/main.js?v=32';
+const MAIN_MODULE = '/js/main.js?v=36';
 const BAKE_MODULE = '/js/scene/sprite-bake.js?v=3';
 const WIDTH = 960;
 const HEIGHT = 600;

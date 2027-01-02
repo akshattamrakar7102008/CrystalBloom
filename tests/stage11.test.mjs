@@ -124,7 +124,7 @@ test('visual and audio-reactive storage keys remain independent through saves an
 
 test('closing the panel returns focus inside it to the panel toggle before hiding', () => {
   const controls = read('js/ui/controls.js');
-  const start = controls.indexOf('function setPanelOpen(open) {');
+  const start = controls.indexOf('function setPanelOpen(open, { restoreFocus = true } = {}) {');
   const end = controls.indexOf('function setConcealed(next)', start);
   assert.ok(start > 0 && end > start, 'setPanelOpen function should be present');
   const body = controls.slice(start, end);

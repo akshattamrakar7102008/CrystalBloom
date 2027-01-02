@@ -30,7 +30,7 @@ const CHROME_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ].filter(Boolean);
-const MAIN_MODULE = '/js/main.js?v=32';
+const MAIN_MODULE = '/js/main.js?v=36';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -667,6 +667,24 @@ const HELPERS_SOURCE = `(() => {
     scrollTo(sel) {
       const el = document.querySelector(sel);
       if (!el) return false;
+      const visualPanel = document.querySelector('#cinema-visual-panel');
+      if (visualPanel && visualPanel.contains(el)) {
+        const top =
+          el.getBoundingClientRect().top -
+          visualPanel.getBoundingClientRect().top +
+          visualPanel.scrollTop;
+        visualPanel.scrollTop = Math.max(0, top - 10);
+        return true;
+      }
+      const musicPanel = document.querySelector('#cinema-music-panel');
+      if (musicPanel && musicPanel.contains(el)) {
+        const top =
+          el.getBoundingClientRect().top -
+          musicPanel.getBoundingClientRect().top +
+          musicPanel.scrollTop;
+        musicPanel.scrollTop = Math.max(0, top - 10);
+        return true;
+      }
       const panel = document.querySelector('#cinema-panel');
       if (panel && panel.contains(el)) {
         const top =
@@ -681,6 +699,18 @@ const HELPERS_SOURCE = `(() => {
     },
     panelScrollTop(value) {
       const panel = document.querySelector('#cinema-panel');
+      if (!panel) return 0;
+      panel.scrollTop = value === undefined ? panel.scrollTop : value;
+      return panel.scrollTop;
+    },
+    visualPanelScrollTop(value) {
+      const panel = document.querySelector('#cinema-visual-panel');
+      if (!panel) return 0;
+      panel.scrollTop = value === undefined ? panel.scrollTop : value;
+      return panel.scrollTop;
+    },
+    musicPanelScrollTop(value) {
+      const panel = document.querySelector('#cinema-music-panel');
       if (!panel) return 0;
       panel.scrollTop = value === undefined ? panel.scrollTop : value;
       return panel.scrollTop;
@@ -735,20 +765,66 @@ async function main() {
     const probe = () => session.evaluate('window.__cb.probe()', { userGesture: false });
     const ev = (expr) => session.evaluate(`(async () => { ${expr} })()`);
     const cb = (call) => session.evaluate(`(async () => { ${call} })()`);
-    const openPanel = async () => {
+    const openPanelMode = async (mode) => {
+      const selector =
+        mode === 'speed'
+          ? '[data-action="toggle-speed"]'
+          : mode === 'view'
+            ? '[data-action="toggle-view"]'
+            : '[data-action="toggle-panel"]';
       await session.evaluate(
-        "(() => { const p = document.querySelector('#cinema-panel'); const b = document.querySelector('[data-action=\"toggle-panel\"]'); if (p && p.hidden) b.click(); return true; })()",
+        `(() => { const p = document.querySelector('#cinema-panel'); const b = document.querySelector(${JSON.stringify(selector)}); if (p && (p.hidden || p.dataset.panelMode !== ${JSON.stringify(mode)})) b.click(); return true; })()`,
       );
       await delay(180);
     };
+    const openPanel = () => openPanelMode('scenes');
+    const openSpeedPanel = () => openPanelMode('speed');
+    const openViewPanel = () => openPanelMode('view');
     const closePanel = async () => {
       await session.evaluate(
-        "(() => { const p = document.querySelector('#cinema-panel'); const b = document.querySelector('[data-action=\"toggle-panel\"]'); if (p && !p.hidden) b.click(); return true; })()",
+        `(() => {
+          const p = document.querySelector('#cinema-panel');
+          if (!p || p.hidden) return true;
+          const mode = p.dataset.panelMode || 'scenes';
+          const selector =
+            mode === 'speed'
+              ? '[data-action="toggle-speed"]'
+              : mode === 'view'
+                ? '[data-action="toggle-view"]'
+                : '[data-action="toggle-panel"]';
+          const b = document.querySelector(selector);
+          if (b) b.click();
+          return true;
+        })()`,
+      );
+      await delay(120);
+    };
+    const openVisualPanel = async () => {
+      await session.evaluate(
+        "(() => { const p = document.querySelector('#cinema-visual-panel'); const b = document.querySelector('[data-action=\"toggle-visual\"]'); if (p && p.hidden) b.click(); return true; })()",
+      );
+      await delay(180);
+    };
+    const closeVisualPanel = async () => {
+      await session.evaluate(
+        "(() => { const p = document.querySelector('#cinema-visual-panel'); const b = document.querySelector('[data-action=\"toggle-visual\"]'); if (p && !p.hidden) b.click(); return true; })()",
+      );
+      await delay(120);
+    };
+    const openMusicPanel = async () => {
+      await session.evaluate(
+        "(() => { const p = document.querySelector('#cinema-music-panel'); const b = document.querySelector('[data-action=\"toggle-music\"]'); if (p && p.hidden) b.click(); return true; })()",
+      );
+      await delay(180);
+    };
+    const closeMusicPanel = async () => {
+      await session.evaluate(
+        "(() => { const p = document.querySelector('#cinema-music-panel'); const b = document.querySelector('[data-action=\"toggle-music\"]'); if (p && !p.hidden) b.click(); return true; })()",
       );
       await delay(120);
     };
     const playBuiltinTrack = async (id) => {
-      await openPanel();
+      await openMusicPanel();
       await session.click(`[data-action="music-builtin"][data-track-id="${id}"]`);
       await session.waitBrief(
         (b) => b.trackId === id && !b.loading && b.status !== 'loading',
@@ -760,6 +836,7 @@ async function main() {
     const ensureMusicPlaying = async () => {
       const b = await brief();
       if (!b.wanted) {
+        await openMusicPanel();
         await session.click('[data-action="music-toggle"]');
       }
       await session.waitBrief((x) => x.playing === true, 6000, 'music playing');
@@ -768,6 +845,7 @@ async function main() {
     const pauseMusic = async () => {
       const b = await brief();
       if (b.wanted) {
+        await openMusicPanel();
         await session.click('[data-action="music-toggle"]');
       }
       await session.waitBrief((x) => x.playing === false, 5000, 'music paused');
@@ -803,6 +881,10 @@ async function main() {
     const structure = await session.evaluate(`(() => {
       const root = document.querySelector('[data-cinema]');
       const panel = document.querySelector('#cinema-panel');
+      const visualPanel = document.querySelector('#cinema-visual-panel');
+      const visualToggle = document.querySelector('[data-action="toggle-visual"]');
+      const musicPanel = document.querySelector('#cinema-music-panel');
+      const musicToggle = document.querySelector('[data-action="toggle-music"]');
       const q = (s) => root.querySelector(s);
       const qa = (s) => [...root.querySelectorAll(s)];
       const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
@@ -829,6 +911,33 @@ async function main() {
         h1Text: h1 ? h1.textContent.trim() : '',
         panelHidden: panel.hidden,
         expanded: q('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+        panelMode: panel.dataset.panelMode,
+        panelSections: [...panel.querySelectorAll('[data-panel-section]')].map((section) => ({ mode: section.dataset.panelSection, hidden: section.hidden })),
+        dockButtons: [...document.querySelectorAll('.cinema-dock button')].map((b) => ({
+          action: b.dataset.action || '',
+          label: (b.getAttribute('aria-label') || '').trim(),
+          text: (b.textContent || '').replace(/\\s+/g, ' ').trim(),
+          expanded: b.getAttribute('aria-expanded'),
+          controls: b.getAttribute('aria-controls'),
+        })),
+        dockPanelContents: Boolean(document.querySelector('.cinema-dock [data-scene], .cinema-dock [data-speed], .cinema-dock [data-timeline], .cinema-dock [data-action="toggle-play"]')),
+        visualPanelHidden: visualPanel.hidden,
+        visualInert: visualPanel.hasAttribute('inert'),
+        visualAriaHidden: visualPanel.getAttribute('aria-hidden'),
+        visualExpanded: visualToggle.getAttribute('aria-expanded'),
+        visualControls: visualToggle.getAttribute('aria-controls'),
+        visualInsidePanel: panel.contains(q('[data-visual]')),
+        musicPanelHidden: musicPanel.hidden,
+        musicPanelHook: musicPanel.hasAttribute('data-music-panel') && Boolean(root.querySelector('[data-music-shell]')),
+        musicInert: musicPanel.hasAttribute('inert'),
+        musicAriaHidden: musicPanel.getAttribute('aria-hidden'),
+        musicExpanded: musicToggle.getAttribute('aria-expanded'),
+        musicControls: musicToggle.getAttribute('aria-controls'),
+        musicInsidePanel: panel.contains(q('[data-music]')) || panel.contains(q('[data-reactive]')),
+        musicPanelHasReactive: musicPanel.contains(q('[data-reactive]')),
+        musicPanelHasMusic: musicPanel.contains(q('[data-music]')),
+        reactiveBeforeMusic: Boolean(q('[data-reactive]').compareDocumentPosition(q('[data-music]')) & Node.DOCUMENT_POSITION_FOLLOWING),
+        musicShellOutsideMain: !q('[data-cinema-main]').contains(musicPanel) && !panel.contains(musicPanel),
         scenes: qa('[data-scene]').map((b) => b.dataset.scene),
         speeds: qa('[data-speed]').map((b) => b.dataset.speed),
         builtinCards: qa('[data-action="music-builtin"]').map((b) => b.dataset.trackId),
@@ -855,6 +964,23 @@ async function main() {
     })()`);
     check('document metadata and semantic heading are present', structure.title === 'CrystalBloom' && structure.lang === 'en' && structure.h1Text === 'CrystalBloom', JSON.stringify({ title: structure.title, lang: structure.lang, h1: structure.h1Text }));
     check('panel starts collapsed and the panel toggle reports aria-expanded=false', structure.panelHidden === true && structure.expanded === 'false');
+    check(
+      'M13-C dock exposes exactly three primary controls and the bottom panel starts in Scenes mode',
+      structure.dockButtons.length === 3 &&
+        structure.dockButtons.map((b) => b.action).join(',') === 'toggle-panel,toggle-speed,toggle-view' &&
+        structure.dockButtons.map((b) => b.label).join('|') === 'Scenes|Playback speed, 1\u00d7|View' &&
+        structure.dockButtons[0].text === 'Scenes' &&
+        /^Playback speed/.test(structure.dockButtons[1].text) &&
+        structure.dockButtons[1].text.includes('1×') &&
+        structure.dockButtons[2].text === 'View' &&
+        structure.dockButtons.every((b) => b.expanded === 'false' && b.controls === 'cinema-panel') &&
+        !structure.dockPanelContents &&
+        structure.panelMode === 'scenes' &&
+        structure.panelSections.map((s) => s.mode + ':' + s.hidden).join(',') === 'scenes:false,speed:true,view:true',
+      JSON.stringify({ buttons: structure.dockButtons, mode: structure.panelMode, sections: structure.panelSections, dockContents: structure.dockPanelContents }),
+    );
+    check('visual settings starts collapsed, inert and outside the bottom panel', structure.visualPanelHidden === true && structure.visualInert && structure.visualAriaHidden === 'true' && structure.visualExpanded === 'false' && structure.visualControls === 'cinema-visual-panel' && !structure.visualInsidePanel, JSON.stringify({ hidden: structure.visualPanelHidden, inert: structure.visualInert, ariaHidden: structure.visualAriaHidden, expanded: structure.visualExpanded, controls: structure.visualControls, insidePanel: structure.visualInsidePanel }));
+    check('M13-B music surface starts collapsed, inert and holds the full reactive + music sections outside the bottom panel', structure.musicPanelHidden === true && structure.musicPanelHook && structure.musicInert && structure.musicAriaHidden === 'true' && structure.musicExpanded === 'false' && structure.musicControls === 'cinema-music-panel' && !structure.musicInsidePanel && structure.musicPanelHasReactive && structure.musicPanelHasMusic && structure.reactiveBeforeMusic && structure.musicShellOutsideMain, JSON.stringify({ hidden: structure.musicPanelHidden, hook: structure.musicPanelHook, inert: structure.musicInert, ariaHidden: structure.musicAriaHidden, expanded: structure.musicExpanded, controls: structure.musicControls, insideBottom: structure.musicInsidePanel, hasReactive: structure.musicPanelHasReactive, hasMusic: structure.musicPanelHasMusic, reactiveBeforeMusic: structure.reactiveBeforeMusic, outsideMain: structure.musicShellOutsideMain }));
     check('six scenes, four speeds, three built-in soundtracks and four arrangements are exposed', structure.scenes.length === 6 && structure.speeds.length === 4 && structure.builtinCards.length === 3 && structure.arrangements.join(',') === 'auto,fit,natural,continuous', JSON.stringify({ scenes: structure.scenes.length, speeds: structure.speeds, cards: structure.builtinCards, arrangements: structure.arrangements }));
     check('Stage 7 reactive controls start enabled with the restrained balanced default', structure.reactivePresets.join(',') === 'subtle,balanced,expressive' && structure.reactiveTogglePressed === 'true' && structure.reactiveIntensity === '60', JSON.stringify({ presets: structure.reactivePresets, pressed: structure.reactiveTogglePressed, value: structure.reactiveIntensity }));
     check('all interactive controls have accessible names', structure.unnamed.length === 0, structure.unnamed.join(' | '));
@@ -874,23 +1000,107 @@ async function main() {
       const panel = document.querySelector('#cinema-panel');
       const toggle = document.querySelector('[data-action="toggle-panel"]');
       const r = panel.getBoundingClientRect();
-      const reactive = document.querySelector('[data-reactive]');
-      const music = document.querySelector('[data-music]');
-      const order = !!(reactive.compareDocumentPosition(music) & Node.DOCUMENT_POSITION_FOLLOWING);
       const focusables = [...panel.querySelectorAll('button, input, select')].filter((el) => !el.disabled && el.offsetParent !== null);
       return {
         hidden: panel.hidden,
         expanded: toggle.getAttribute('aria-expanded'),
         insideViewport: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
-        scrollable: panel.scrollHeight >= panel.clientHeight,
-        reactiveBeforeMusic: order,
+        reactiveInside: panel.querySelector('[data-reactive]') !== null,
+        musicInside: panel.querySelector('[data-music]') !== null,
         focusables: focusables.length,
         overflowX: document.documentElement.scrollWidth - innerWidth,
         canvasRect: (() => { const c = document.querySelector('#cosmos-canvas').getBoundingClientRect(); return { w: c.width, h: c.height }; })(),
       };
     })()`);
-    check('panel opens inside the viewport with reactive controls above Music', panelState.hidden === false && panelState.expanded === 'true' && panelState.insideViewport && panelState.reactiveBeforeMusic, JSON.stringify(panelState));
+    check('bottom panel opens inside the viewport and keeps scenes/speed/view only', panelState.hidden === false && panelState.expanded === 'true' && panelState.insideViewport && !panelState.reactiveInside && !panelState.musicInside && panelState.focusables > 0, JSON.stringify(panelState));
     check('desktop layout has no horizontal overflow', panelState.overflowX <= 1, `overflowX=${panelState.overflowX}`);
+    await session.click('[data-action="toggle-speed"]');
+    await delay(180);
+    const speedModeState = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-panel');
+      const triggers = [...document.querySelectorAll('[data-panel-trigger]')];
+      return {
+        hidden: panel.hidden,
+        mode: panel.dataset.panelMode,
+        label: panel.getAttribute('aria-label'),
+        visibleSections: [...panel.querySelectorAll('[data-panel-section]')].filter((s) => !s.hidden).map((s) => s.dataset.panelSection),
+        expandedModes: triggers.filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+        inViewport: (() => { const r = panel.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1; })(),
+        speedControls: [...panel.querySelectorAll('[data-speed]')].every((b) => b.offsetParent !== null),
+      };
+    })()`);
+    check('M13-C Playback speed control opens the panel in compact speed mode', speedModeState.hidden === false && speedModeState.mode === 'speed' && speedModeState.label === 'Playback speed' && speedModeState.visibleSections.join(',') === 'speed' && speedModeState.expandedModes.join(',') === 'speed' && speedModeState.inViewport && speedModeState.speedControls, JSON.stringify(speedModeState));
+    await session.click('[data-speed="2"]');
+    await delay(180);
+    const speedDockState = await session.evaluate(`(() => ({
+      value: document.querySelector('[data-speed-label]').textContent.trim(),
+      label: document.querySelector('[data-action="toggle-speed"]').getAttribute('aria-label'),
+      speed: window.__cb.m.controls.snapshot().speed,
+    }))()`);
+    check('M13-C Playback speed trigger mirrors the active speed in its value and accessible name', speedDockState.value === '2×' && speedDockState.label === 'Playback speed, 2×' && speedDockState.speed === 2, JSON.stringify(speedDockState));
+    await session.click('[data-speed="1"]');
+    await delay(140);
+    await session.click('[data-action="toggle-view"]');
+    await delay(180);
+    const viewModeState = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-panel');
+      const triggers = [...document.querySelectorAll('[data-panel-trigger]')];
+      return {
+        hidden: panel.hidden,
+        mode: panel.dataset.panelMode,
+        label: panel.getAttribute('aria-label'),
+        visibleSections: [...panel.querySelectorAll('[data-panel-section]')].filter((s) => !s.hidden).map((s) => s.dataset.panelSection),
+        expandedModes: triggers.filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+        viewControls: [...panel.querySelectorAll('.cinema-panel__section--view button')].filter((b) => !b.hidden).every((b) => b.offsetParent !== null),
+      };
+    })()`);
+    check('M13-C View control switches the open panel to compact View mode', viewModeState.hidden === false && viewModeState.mode === 'view' && viewModeState.label === 'View options' && viewModeState.visibleSections.join(',') === 'view' && viewModeState.expandedModes.join(',') === 'view' && viewModeState.viewControls, JSON.stringify(viewModeState));
+    await session.click('[data-action="toggle-panel"]');
+    await delay(160);
+    const scenesReturnState = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-panel');
+      return {
+        hidden: panel.hidden,
+        mode: panel.dataset.panelMode,
+        visibleSections: [...panel.querySelectorAll('[data-panel-section]')].filter((s) => !s.hidden).map((s) => s.dataset.panelSection),
+        expandedModes: [...document.querySelectorAll('[data-panel-trigger]')].filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+      };
+    })()`);
+    check('M13-C Scenes control switches directly back to the Scenes panel', scenesReturnState.hidden === false && scenesReturnState.mode === 'scenes' && scenesReturnState.visibleSections.join(',') === 'scenes' && scenesReturnState.expandedModes.join(',') === 'scenes', JSON.stringify(scenesReturnState));
+    await session.click('[data-action="toggle-panel"]');
+    await delay(140);
+    const allClosedState = await session.evaluate(`(() => ({
+      hidden: document.querySelector('#cinema-panel').hidden,
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].map((b) => b.getAttribute('aria-expanded')),
+    }))()`);
+    check('M13-C closing the active panel clears aria-expanded on all three triggers', allClosedState.hidden === true && allClosedState.expanded.every((value) => value === 'false'), JSON.stringify(allClosedState));
+    await closePanel();
+    await openMusicPanel();
+    await delay(200);
+    await shot('ui-desktop-1440x900-music-panel.png');
+    const musicPanelState = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-music-panel');
+      const toggle = document.querySelector('[data-action="toggle-music"]');
+      const r = panel.getBoundingClientRect();
+      const reactive = panel.querySelector('[data-reactive]');
+      const music = panel.querySelector('[data-music]');
+      return {
+        hidden: panel.hidden,
+        inert: panel.hasAttribute('inert'),
+        ariaHidden: panel.getAttribute('aria-hidden'),
+        expanded: toggle.getAttribute('aria-expanded'),
+        controls: toggle.getAttribute('aria-controls'),
+        insideViewport: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
+        reactiveBeforeMusic: Boolean(reactive.compareDocumentPosition(music) & Node.DOCUMENT_POSITION_FOLLOWING),
+        scrollable: panel.scrollHeight > panel.clientHeight,
+        overflowX: document.documentElement.scrollWidth - innerWidth,
+        bottomHidden: document.querySelector('#cinema-panel').hidden,
+      };
+    })()`);
+    check('Music panel opens top-right with Audio Reactive above Music and no horizontal overflow', musicPanelState.hidden === false && !musicPanelState.inert && musicPanelState.ariaHidden === null && musicPanelState.expanded === 'true' && musicPanelState.controls === 'cinema-music-panel' && musicPanelState.insideViewport && musicPanelState.reactiveBeforeMusic && musicPanelState.scrollable && musicPanelState.bottomHidden && musicPanelState.overflowX <= 1, JSON.stringify(musicPanelState));
+    await closeMusicPanel();
+    await openPanel();
+    await delay(160);
 
     /* ================================================================== */
     /*  Phase 2 — scenes and timeline stills                               */
@@ -963,7 +1173,7 @@ async function main() {
     /*  Phase 3 — built-in playback and audio-reactive analysis            */
     /* ================================================================== */
     console.log('\n=== Phase 3: built-in playback, analysis and reactive controls ===');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.m.controls.seek(0)");
     await session.evaluate("window.__cb.clock().resume()");
     await playBuiltinTrack('cosmic-awakening');
@@ -1019,7 +1229,7 @@ async function main() {
 
     /* Reload to confirm persistence survives a full reload. */
     await session.navigate(`${base}/index.html?phase=3b`);
-    await openPanel();
+    await openMusicPanel();
     const persisted = await session.evaluate(`(() => ({
       pressed: document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed'),
       preset: [...document.querySelectorAll('[data-reactive-preset]')].find((b) => b.getAttribute('aria-pressed') === 'true').dataset.reactivePreset,
@@ -1040,12 +1250,12 @@ async function main() {
     await playBuiltinTrack('cosmic-awakening');
     await ensureMusicPlaying();
     await session.waitFor('window.__cb.brief().analysis.intensity > 0.08', 6000, 'reactive analysis active');
-    await closePanel();
+    await closeMusicPanel();
     await session.evaluate("window.__cb.m.controls.setSpeed(1)");
     await session.evaluate("window.__cb.clock().seek(41.5)");
     await delay(1300);
     await shot('playback-builtin-reactive.png');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-music]')");
     await delay(300);
     await shot('builtin-playback-panel.png');
@@ -1058,10 +1268,10 @@ async function main() {
     await delay(180);
     const expressivePanel = await session.evaluate("(() => ({ preset: document.querySelector('[data-reactive-preset=\\\"expressive\\\"]').getAttribute('aria-pressed'), intensity: document.querySelector('[data-reactive-intensity]').value, label: document.querySelector('[data-reactive-intensity-label]').textContent, stored: JSON.parse(localStorage.getItem('crystalbloom.audioReactive.v1') || '{}') }))()");
     check('expressive preset and 100% intensity are exposed and persisted', expressivePanel.preset === 'true' && expressivePanel.intensity === '100' && expressivePanel.label === '100%' && expressivePanel.stored.preset === 'expressive' && expressivePanel.stored.intensity === 1, JSON.stringify(expressivePanel));
-    await closePanel();
+    await closeMusicPanel();
     await delay(700);
     await shot('reactive-expressive-playback.png');
-    await openPanel();
+    await openMusicPanel();
     await session.click('[data-reactive-preset="balanced"]');
     await session.evaluate("window.__cb.setRange('[data-reactive-intensity]', 60)");
     await delay(180);
@@ -1122,6 +1332,7 @@ async function main() {
     })()`);
     const pauseForProof = async () => {
       await closePanel();
+      await closeMusicPanel();
       const paused = await session.evaluate('window.__cb.clock().snapshot().paused');
       if (!paused) await session.evaluate('window.__cb.m.controls.pause()');
       await session.evaluate('window.__cb.m.controls.seek(41.5)');
@@ -1176,7 +1387,7 @@ async function main() {
       };
     })()`);
     const setReactiveState = async ({ preset, intensity, enabled }) => {
-      await openPanel();
+      await openMusicPanel();
       await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
       if (typeof intensity === 'number') {
         await session.evaluate(`window.__cb.setRange('[data-reactive-intensity]', ${intensity})`);
@@ -1191,7 +1402,7 @@ async function main() {
         await session.evaluate("window.__cb.click('[data-reactive-toggle]')");
       }
       await delay(70);
-      await closePanel();
+      await closeMusicPanel();
       await session.evaluate('window.__cb.m.controls.seek(41.5)');
       await delay(80);
     };
@@ -1357,6 +1568,7 @@ async function main() {
     await session.setViewport(1440, 900, false, 1);
     await delay(300);
     await closePanel();
+    await closeMusicPanel();
 
     /* ------------------------------------------------------------------ */
     /*  Phase 3f - M11-C visual customization UI, sync and persistence    */
@@ -1377,24 +1589,37 @@ async function main() {
     visualProof.baseline = visualBaselineMetrics;
     check('M11-C starts on the neutral M10 baseline while reactive is disabled', Math.abs(visualBaselineMetrics.meanLuma - proof.desktop.disabled.meanLuma) <= 0.1, JSON.stringify({ baseline: visualBaselineMetrics, m10: proof.desktop.disabled }));
 
-    await openPanel();
+    await closePanel();
+    await openVisualPanel();
     await session.evaluate("window.__cb.scrollTo('[data-visual]')");
     await delay(150);
     const visualStructure = await session.evaluate(`(() => {
       const root = document.querySelector('[data-cinema]');
       const visual = root.querySelector('[data-visual]');
+      const visualPanel = root.querySelector('#cinema-visual-panel');
+      const visualToggle = root.querySelector('[data-action="toggle-visual"]');
       const reactive = root.querySelector('[data-reactive]');
       const music = root.querySelector('[data-music]');
+      const bottomPanel = root.querySelector('#cinema-panel');
       const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
       const presetButtons = [...visual.querySelectorAll('[data-visual-preset]')];
       const ranges = [...visual.querySelectorAll('[data-visual-field]')].filter((el) => el.type === 'range');
       const values = [...visual.querySelectorAll('[data-visual-value]')];
       const groups = [...visual.querySelectorAll('[data-visual-group]')];
       const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
-      const panelRect = document.querySelector('#cinema-panel').getBoundingClientRect();
+      const panelRect = visualPanel.getBoundingClientRect();
       const visualRect = visual.getBoundingClientRect();
       return {
         orderOk: before(visual, reactive) && before(reactive, music),
+        visualPanelHidden: visualPanel.hidden,
+        visualInert: visualPanel.hasAttribute('inert'),
+        visualAriaHidden: visualPanel.getAttribute('aria-hidden'),
+        visualExpanded: visualToggle.getAttribute('aria-expanded'),
+        visualToggleLabel: visualToggle.getAttribute('aria-label'),
+        bottomPanelHidden: bottomPanel.hidden,
+        visualInsideBottomPanel: bottomPanel.contains(visual),
+        visualPanelInViewport: panelRect.left >= 0 && panelRect.top >= 0 && panelRect.right <= innerWidth + 1 && panelRect.bottom <= innerHeight + 1,
+        visualPanelWidth: Math.round(panelRect.width),
         role: visual.getAttribute('role'),
         labelText: (document.getElementById(visual.getAttribute('aria-labelledby'))?.textContent || '').trim(),
         presetIds: presetButtons.map((b) => b.dataset.visualPreset),
@@ -1432,8 +1657,9 @@ async function main() {
     })()`);
     const visualNodeCount = visualStructure.nodeCount;
     check('visual settings panel sits before reactive and music controls with four presets and four groups', visualStructure.orderOk && visualStructure.presetIds.join(',') === 'cosmic-dream,crystal-paradise,frozen-aurora,celestial-night' && visualStructure.groupKeys.join(',') === 'environment,flower,particles,effects' && visualStructure.rangeCount === 16 && visualStructure.outputCount === 16 && visualStructure.presetLabelsPresent, JSON.stringify({ orderOk: visualStructure.orderOk, presets: visualStructure.presetIds, groups: visualStructure.groupKeys, ranges: visualStructure.rangeCount }));
+    check('visual toggle opens its dedicated floating surface outside the bottom panel', visualStructure.visualPanelHidden === false && visualStructure.visualInert === false && visualStructure.visualAriaHidden === null && visualStructure.visualExpanded === 'true' && /Hide visual settings/.test(visualStructure.visualToggleLabel) && visualStructure.bottomPanelHidden && !visualStructure.visualInsideBottomPanel && visualStructure.visualPanelInViewport, JSON.stringify({ hidden: visualStructure.visualPanelHidden, inert: visualStructure.visualInert, ariaHidden: visualStructure.visualAriaHidden, expanded: visualStructure.visualExpanded, label: visualStructure.visualToggleLabel, bottomHidden: visualStructure.bottomPanelHidden, insideBottom: visualStructure.visualInsideBottomPanel, inViewport: visualStructure.visualPanelInViewport }));
     check('visual panel opens on Crystal Paradise with accessible sliders, groups and feedback', visualStructure.role === 'group' && /Visual settings/i.test(visualStructure.labelText) && visualStructure.presetGroupLabel === 'Preset' && visualStructure.groupOpen[0] === true && visualStructure.groupOpen.slice(1).every((v) => v === false) && visualStructure.defaultsMatchInputs && visualStructure.everyRangeLabelled && visualStructure.everyRangeDescribed && visualStructure.everyOutputLinked && visualStructure.badge === 'Crystal Paradise' && visualStructure.datasetPreset === 'crystal-paradise' && visualStructure.customClass === false && visualStructure.saveText === 'Save custom configuration' && visualStructure.restoreText === 'Restore saved configuration' && visualStructure.resetText === 'Reset to original defaults' && visualStructure.restoreDisabled === true && visualStructure.statusRole === 'status' && visualStructure.statusLive === 'polite' && visualStructure.statusHidden === true && visualStructure.duplicateIds.length === 0, JSON.stringify({ label: visualStructure.labelText, badge: visualStructure.badge, open: visualStructure.groupOpen, restoreDisabled: visualStructure.restoreDisabled, duplicateIds: visualStructure.duplicateIds }));
-    check('visual panel desktop layout uses four preset columns, two group columns and fits the panel', visualStructure.gridColumns === 4 && visualStructure.groupColumns === 2 && visualStructure.actionDirection === 'row' && visualStructure.panelFits && visualStructure.visualOverflowX <= 1, JSON.stringify({ gridColumns: visualStructure.gridColumns, groupColumns: visualStructure.groupColumns, actionDirection: visualStructure.actionDirection, panelFits: visualStructure.panelFits, overflowX: visualStructure.visualOverflowX }));
+    check('visual panel floats compactly with two preset columns, one group column and no overflow', visualStructure.gridColumns === 2 && visualStructure.groupColumns === 1 && visualStructure.actionDirection === 'column' && visualStructure.panelFits && visualStructure.visualOverflowX <= 1, JSON.stringify({ gridColumns: visualStructure.gridColumns, groupColumns: visualStructure.groupColumns, actionDirection: visualStructure.actionDirection, panelFits: visualStructure.panelFits, overflowX: visualStructure.visualOverflowX }));
     await shot('visual-panel-default.png');
 
     await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
@@ -1481,7 +1707,8 @@ async function main() {
     // Ensure reactive is disabled so visual baseline hash comparison is consistent
     await setReactiveState({ preset: 'subtle', intensity: 45, enabled: false });
     for (const id of ['cosmic-dream', 'crystal-paradise', 'frozen-aurora', 'celestial-night']) {
-      await openPanel();
+      await closePanel();
+      await openVisualPanel();
       await session.evaluate("window.__cb.scrollTo('[data-visual]')");
       await session.click(`[data-visual-preset="${id}"]`);
       await delay(140);
@@ -1526,7 +1753,7 @@ async function main() {
         };
       })()`);
       if (id === 'crystal-paradise') await shot('visual-panel-crystal-paradise.png');
-      await closePanel();
+      await closeVisualPanel();
       await delay(90);
       const metrics = await proofMetrics(false);
       await shot(`visual-preset-${id}-flower.png`);
@@ -1542,7 +1769,8 @@ async function main() {
     const presetHashes = Object.fromEntries(Object.entries(visualProof.presets).map(([id, p]) => [id, p.metrics.hash]));
     check('all four visual presets produce four distinct rendered looks', new Set(Object.values(presetHashes)).size === 4, JSON.stringify(presetHashes));
 
-    await openPanel();
+    await closePanel();
+    await openVisualPanel();
     await session.evaluate("window.__cb.scrollTo('[data-visual]')");
     const liveBefore = await session.evaluate(`(() => ({
       revision: window.__cb.clock().getVisualRevision(),
@@ -1653,14 +1881,15 @@ async function main() {
     })()`);
     check('editing sliders switches to Custom and syncs accessible values, storage and renderer', customState.datasetPreset === 'custom' && customState.customClass && customState.badge === 'Custom' && /^Custom configuration/.test(customState.description) && customState.pressedCount === 0 && customState.hueValue === '42' && customState.glowValue === '1.25' && customState.hueOutput.includes('42') && customState.glowOutput === '125%' && customState.hueValuetext.includes('42') && customState.glowValuetext === 'Flower glow: 125%' && Boolean(customState.hueVolume) && customState.settingsPreset === 'custom' && customState.settingsHue === 42 && customState.settingsGlow === 1.25 && customState.paramsMatch && customState.envFilter.includes('hue-rotate(42deg)') && customState.paramsGlow === 1.25 && customState.storedPreset === 'custom' && customState.storedHue === 42 && customState.storedGlow === 1.25 && customState.reactiveUnchanged && customState.savedExists === false && customState.restoreDisabled === true && customState.statusHidden === true && customState.nodeCount === visualNodeCount, JSON.stringify(customState));
     await shot('visual-panel-custom.png');
-    await closePanel();
+    await closeVisualPanel();
     await delay(90);
     const customMetrics = await proofMetrics(false);
     visualProof.customMetrics = customMetrics;
     await shot('visual-custom-flower.png');
     check('custom visual settings visibly change the rendered canvas from the baseline', customMetrics.hash !== visualBaselineMetrics.hash && customMetrics.meanAbsDiff > 0.02, JSON.stringify(customMetrics));
 
-    await openPanel();
+    await closePanel();
+    await openVisualPanel();
     await session.evaluate("window.__cb.scrollTo('[data-visual]')");
     await session.click('[data-action="visual-save"]');
     await delay(120);
@@ -1796,7 +2025,7 @@ async function main() {
         reactiveUnchanged: localStorage.getItem('crystalbloom.audioReactive.v1') === ${JSON.stringify(reactiveRaw)},
       };
     })()`);
-    await openPanel();
+    await openVisualPanel();
     await session.evaluate("window.__cb.scrollTo('[data-visual]')");
     await delay(140);
     const reloadUi = await session.evaluate(`(() => {
@@ -1823,7 +2052,7 @@ async function main() {
     /* M12-C: turning audio reactivity off must leave the active visual
        configuration, saved slot, UI and rendered canvas untouched, without
        relying on the test harness global. */
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
     const reactiveBeforeOff = await session.evaluate(`(() => ({
       visualActive: localStorage.getItem('crystalbloom.visualSettings.v1'),
@@ -1861,6 +2090,7 @@ async function main() {
     const reactiveOffMetrics = await proofMetrics(false);
     check('toggling audio reactivity off preserves custom visual settings, UI, saved slot and canvas', reactiveOffCycle.settings.preset === 'custom' && reactiveOffCycle.settings.environment.hueShift === 42 && reactiveOffCycle.settings.flower.glow === 1.25 && reactiveOffCycle.visualActive === reactiveBeforeOff.visualActive && reactiveOffCycle.visualSaved === reactiveBeforeOff.visualSaved && reactiveOffCycle.reactivePressed === 'false' && JSON.parse(reactiveOffCycle.reactiveRaw).enabled === false && reactiveOffCycle.datasetPreset === 'custom' && reactiveOffCycle.badge === 'Custom' && reactiveOffCycle.hueValue === '42' && reactiveOffCycle.glowValue === '1.25' && reactiveOffMetrics.hash !== visualBaselineMetrics.hash, JSON.stringify({ reactiveOffCycle, baseline: visualBaselineMetrics.hash, after: reactiveOffMetrics.hash }));
 
+    await openVisualPanel();
     await session.click('[data-action="visual-reset"]');
     await delay(140);
     const cleanupState = await session.evaluate(`(() => ({
@@ -1923,7 +2153,7 @@ async function main() {
     /*  Phase 5 — custom MP3, waveform, preview, segment and lyrics        */
     /* ================================================================== */
     console.log('\n=== Phase 5: custom MP3, waveform, preview and segment editor ===');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.m.controls.seek(0)");
     await session.evaluate("window.__cb.clock().resume()");
     await session.setFiles('[data-music-input]', [CUSTOM_MP3]);
@@ -1937,10 +2167,10 @@ async function main() {
     await delay(400);
     const customPlaying = await brief();
     check('custom MP3 playback drives live analysis', customPlaying.playing && customPlaying.analysis.bass > 0.02 && customPlaying.analysis.available, JSON.stringify(customPlaying.analysis));
-    await closePanel();
+    await closeMusicPanel();
     await delay(450);
     await shot('playback-custom-mp3.png');
-    await openPanel();
+    await openMusicPanel();
     await delay(150);
 
     /* Waveform decode readiness: note hidden and canvas contains painted pixels. */
@@ -2057,6 +2287,8 @@ async function main() {
     check('Auto arrangement maps the custom track to story time', autoCustom.arrangement === 'auto' && autoCustom.playing === true, JSON.stringify({ story: autoCustom.storyTime, audio: autoCustom.audioTime, wanted: autoCustom.wanted }));
 
     /* Speed changes follow story speed in Auto. */
+    await closeMusicPanel();
+    await openSpeedPanel();
     await session.evaluate("window.__cb.clock().resume()");
     await session.evaluate("window.__cb.setSelect('[data-music-arrangement]', 'auto')");
     await session.click('[data-speed="2"]');
@@ -2066,10 +2298,11 @@ async function main() {
     check('playback speed control sets 2x and the engine follows it', clockState.speed === 2 && Math.abs(speedState.playbackRate - 2) < 0.05, JSON.stringify({ speed: clockState.speed, rate: speedState.playbackRate }));
     await session.click('[data-speed="1"]');
     await delay(250);
+    await closePanel();
 
     /* --- Lyrics: LRC on the custom track --- */
     console.log('\n=== Phase 5b: LRC / TXT lyrics, editor, stamping and split captions ===');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-music-lyrics]')");
     await delay(120);
     const captionsBefore = await freshToolbarState();
@@ -2132,7 +2365,8 @@ async function main() {
     const keyNudged = await session.evaluate("document.querySelector('.cinema-lyric-line:nth-child(2) [data-lyric-time]').value");
     check('ArrowUp nudges the focused timestamp by 0.1 s', keyNudged === '0:03.10', keyNudged);
 
-    /* Captions enabled on custom track. */
+    /* Captions enabled on custom track (bottom panel switches from Music). */
+    await openViewPanel();
     await session.evaluate("window.__cb.m.controls.seek(0.9)");
     await delay(140);
     await session.click('[data-captions-toggle]');
@@ -2189,7 +2423,7 @@ async function main() {
     await delay(140);
 
     /* LRC import on built-in track (override) and poetic restore. */
-    await openPanel();
+    await openMusicPanel();
     await playBuiltinTrack('cosmic-awakening');
     await ensureMusicPlaying();
     await session.evaluate("window.__cb.m.controls.seek(2.0)");
@@ -2211,10 +2445,46 @@ async function main() {
     await delay(320);
     const lrcCaption = await captionsState();
     check('LRC timing drives the split caption layer with ghost outgoing line', lrcCaption.kind === 'lrc' && /Light gathers soft/.test(lrcCaption.activeFull) && lrcCaption.activeLeft.length > 0 && lrcCaption.activeRight.length > 0, JSON.stringify({ kind: lrcCaption.kind, active: lrcCaption.activeFull, left: lrcCaption.activeLeft, right: lrcCaption.activeRight }));
-    await closePanel();
+    await closeMusicPanel();
     await delay(160);
     await shot('captions-lrc-desktop.png');
-    await openPanel();
+    await openVisualPanel();
+    await delay(220);
+    const captionCoexist = await session.evaluate(`(async () => {
+      document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
+      const layer = document.querySelector('[data-captions]');
+      const panel = document.querySelector('#cinema-visual-panel');
+      const pr = panel.getBoundingClientRect();
+      const flower = await import('/js/scene/flower.js?v=18');
+      const b = flower.flowerLayoutFor(innerWidth, innerHeight);
+      const half = b.radius * 1.11;
+      const bloom = { left: b.cx - half, right: b.cx + half, top: b.cy - half, bottom: b.cy + half };
+      const selectors = ['.cinema-captions__kind', '.cinema-captions__line--prev', '.cinema-captions__line--next', '.cinema-captions__line--active .cinema-captions__half--left', '.cinema-captions__line--active .cinema-captions__half--right'];
+      const rects = [];
+      for (const sel of selectors) {
+        const node = layer.querySelector(sel);
+        if (!node || node.hidden || node.offsetParent === null) continue;
+        const r = node.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        rects.push({ sel, left: +r.left.toFixed(1), right: +r.right.toFixed(1), top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1) });
+      }
+      return {
+        rootClass: document.querySelector('[data-cinema]').classList.contains('is-visual-open'),
+        layerHidden: layer.hidden,
+        layerDisplay: getComputedStyle(layer).display,
+        panel: { left: +pr.left.toFixed(1), right: +pr.right.toFixed(1), top: +pr.top.toFixed(1), bottom: +pr.bottom.toFixed(1) },
+        bloom: { left: +bloom.left.toFixed(1), right: +bloom.right.toFixed(1), top: +bloom.top.toFixed(1), bottom: +bloom.bottom.toFixed(1) },
+        rects,
+        activeLeft: document.querySelector('[data-captions-active-left]').textContent,
+        activeRight: document.querySelector('[data-captions-active-right]').textContent,
+        viewport: { w: innerWidth, h: innerHeight },
+      };
+    })()`);
+    check('landscape captions stay visible in the right column clear of the open visual panel and central bloom', captionCoexist.rootClass && !captionCoexist.layerHidden && captionCoexist.layerDisplay !== 'none' && captionCoexist.activeLeft.length > 0 && captionCoexist.activeRight.length > 0 && captionCoexist.rects.length >= 3 && captionCoexist.rects.every((r) => r.left >= captionCoexist.panel.right - 1 && r.left >= captionCoexist.bloom.right - 1 && r.right <= captionCoexist.viewport.w + 1 && r.top >= -1 && r.bottom <= captionCoexist.viewport.h + 1), JSON.stringify(captionCoexist));
+    await shot('captions-lrc-visual-open-desktop.png');
+    await closeVisualPanel();
+    await delay(160);
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-music-lyrics]')");
     await delay(140);
     await session.click('[data-lyrics-poetic]');
@@ -2246,10 +2516,10 @@ async function main() {
     const cleared = await freshToolbarState();
     const clearedCaptions = await captionsState();
     check('Remove text clears custom lyrics and hides captions', cleared.badge === 'No text yet' && cleared.rows === 0 && clearedCaptions.hidden === true, JSON.stringify({ badge: cleared.badge, captionsHidden: clearedCaptions.hidden }));
-    await closePanel();
+    await closeMusicPanel();
     await delay(140);
     /* Restore the custom track from the stash to verify restore control. */
-    await openPanel();
+    await openMusicPanel();
     await playBuiltinTrack('cosmic-awakening');
     await delay(250);
     const restoreVisible = await session.evaluate("document.querySelector('[data-music-restore]').hidden === false");
@@ -2277,7 +2547,7 @@ async function main() {
     /*  Phase 6 — lifecycle: hidden tab, mute, pause, reduced motion       */
     /* ================================================================== */
     console.log('\n=== Phase 6: lifecycle, pause/mute settling, hidden tab, reduced motion ===');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.clock().resume()");
     await session.evaluate("window.__cb.clock().seek(12)");
     await playBuiltinTrack('cosmic-awakening');
@@ -2365,10 +2635,12 @@ async function main() {
     const reducedMusic = await brief();
     check('reduced motion keeps music silent and reactive analysis at zero', reducedMusic.playing === false && reducedMusic.analysis.bass === 0 && reducedMusic.analysis.intensity === 0, JSON.stringify({ playing: reducedMusic.playing, analysis: reducedMusic.analysis }));
     await shot('reduced-motion-still.png');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
     await delay(160);
     await shot('reduced-motion-panel.png');
+    await closeMusicPanel();
+    await openVisualPanel();
 
     await session.evaluate("window.__cb.scrollTo('[data-visual]')");
     await delay(140);
@@ -2448,7 +2720,7 @@ async function main() {
     }))()`);
     check('missing AudioContext marks analysis unavailable without breaking boot', unavailableBoot.analysis.available === false && unavailableBoot.status === 'empty', JSON.stringify(unavailableBoot.analysis));
     check('reactive controls show a disabled unavailable state and explanation', uiUnavailable.disabled && uiUnavailable.unavailableClass && uiUnavailable.toggleDisabled && uiUnavailable.noteHidden === false && /unavailable/i.test(uiUnavailable.noteText), JSON.stringify(uiUnavailable));
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
     await session.evaluate("window.__cb.clock().seek(42)");
     await session.evaluate("window.__cb.m.music.loadBuiltin('cosmic-awakening').then(() => window.__cb.m.music.setPlaying(true))");
@@ -2456,7 +2728,7 @@ async function main() {
     await delay(350);
     const unavailablePlaying = await brief();
     check('playback still works normally while analysis stays silent and unavailable', unavailablePlaying.playing === true && unavailablePlaying.audioTime > 0.5 && unavailablePlaying.analysis.available === false && unavailablePlaying.analysis.bass === 0 && unavailablePlaying.analysis.intensity === 0, JSON.stringify({ audioTime: unavailablePlaying.audioTime, analysis: unavailablePlaying.analysis }));
-    await closePanel();
+    await closeMusicPanel();
     await delay(200);
     await shot('unavailable-analysis-playback.png');
     check('no console errors during Web Audio fallback', session.errors.length === 0, session.errors.join(' | '));
@@ -2487,26 +2759,164 @@ async function main() {
       { name: '375x812', w: 375, h: 812, mobile: true },
       { name: '320x640', w: 320, h: 640, mobile: true },
       { name: '844x390', w: 844, h: 390, mobile: true },
+      { name: '2560x1080', w: 2560, h: 1080, mobile: false },
     ];
     const responsiveReport = [];
+    const inspectModePanel = (mode) => session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-panel');
+      const mode = ${JSON.stringify(mode)};
+      const r = panel.getBoundingClientRect();
+      const badTouch = [];
+      const offscreen = [];
+      for (const el of panel.querySelectorAll('button, input, select')) {
+        if (el.closest('[hidden]') || el.offsetParent === null) continue;
+        if (el.classList.contains('sr-only')) continue;
+        const rr = el.getBoundingClientRect();
+        if (rr.width === 0 || rr.height === 0) continue;
+        const label = (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 32).replace(/\\s+/g, ' ');
+        if (rr.left < -1 || rr.right > innerWidth + 1) offscreen.push(label);
+        if (el.type === 'range') continue;
+        if (rr.height < 38 || rr.width < 28) badTouch.push(label + ':' + Math.round(rr.width) + 'x' + Math.round(rr.height));
+      }
+      return {
+        hidden: panel.hidden,
+        mode: panel.dataset.panelMode,
+        visibleSections: [...panel.querySelectorAll('[data-panel-section]')].filter((s) => !s.hidden).map((s) => s.dataset.panelSection),
+        expandedModes: [...document.querySelectorAll('[data-panel-trigger]')].filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+        inViewport: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
+        overflowX: document.documentElement.scrollWidth - innerWidth,
+        panelOverflowX: panel.scrollWidth - panel.clientWidth,
+        badTouch,
+        offscreen,
+        panelW: Math.round(r.width),
+        panelH: Math.round(r.height),
+      };
+    })()`);
     for (const vp of viewports) {
       await session.setViewport(vp.w, vp.h, vp.mobile, 1);
       await delay(500);
+      await closePanel();
+      await closeVisualPanel();
+      await closeMusicPanel();
+      await delay(160);
+      const closedLayout = await session.evaluate(`(() => {
+        document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
+        const rect = (el) => {
+          const r = el.getBoundingClientRect();
+          return { l: +r.left.toFixed(1), t: +r.top.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) };
+        };
+        const overlap = (a, b) => !(a.r <= b.l + 0.5 || a.l >= b.r - 0.5 || a.b <= b.t + 0.5 || a.t >= b.b - 0.5);
+        const visualToggle = document.querySelector('[data-action="toggle-visual"]');
+        const musicToggle = document.querySelector('[data-action="toggle-music"]');
+        const dock = document.querySelector('.cinema-dock');
+        const controls = [visualToggle, musicToggle, ...dock.querySelectorAll('button')];
+        const under44 = [];
+        const offscreen = [];
+        for (const el of controls) {
+          if (!el || el.closest('[hidden]') || el.offsetParent === null || el.classList.contains('sr-only')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const label = (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 32).replace(/\\s+/g, ' ');
+          if (r.width < 44 - 0.5 || r.height < 44 - 0.5) under44.push(label + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
+          if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) offscreen.push(label);
+        }
+        const v = rect(visualToggle);
+        const m = rect(musicToggle);
+        const d = rect(dock);
+        const capLayer = document.querySelector('.cinema-captions');
+        const capActive = document.querySelector('[data-captions-active]');
+        const capStyle = capLayer ? getComputedStyle(capLayer) : null;
+        const capHidden = !capLayer || !capActive || capLayer.hidden || capStyle.display === 'none' || capStyle.visibility === 'hidden' || capActive.closest('[hidden]');
+        const capRects = [];
+        const textRects = (el) => {
+          const out = [];
+          if (!el) return out;
+          for (const node of el.childNodes) {
+            if (node.nodeType !== 3 || !node.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rr of range.getClientRects()) {
+              if (rr.width > 0 && rr.height > 0) {
+                out.push({ l: +rr.left.toFixed(1), t: +rr.top.toFixed(1), r: +rr.right.toFixed(1), b: +rr.bottom.toFixed(1), w: +rr.width.toFixed(1), h: +rr.height.toFixed(1) });
+              }
+            }
+          }
+          return out;
+        };
+        if (!capHidden) {
+          const activeWrap = document.querySelector('[data-captions-active-wrap]');
+          if (activeWrap && !activeWrap.hidden) {
+            for (const el of [document.querySelector('[data-captions-active] .cinema-captions__half--left'), document.querySelector('[data-captions-active] .cinema-captions__half--right')]) {
+              capRects.push(...textRects(el));
+            }
+          }
+        }
+        const capOut = capRects.filter((r) => r.l < -1 || r.r > innerWidth + 1 || r.b > innerHeight + 1);
+        const capOverlapUi = capRects.some((r) => overlap(r, v) || overlap(r, m) || overlap(r, d));
+        return {
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          under44,
+          offscreen,
+          triggerCollision: overlap(v, m) || overlap(v, d) || overlap(m, d),
+          insets: {
+            visualLeft: v.l,
+            visualTop: v.t,
+            musicRight: +(innerWidth - m.r).toFixed(1),
+            musicTop: m.t,
+            dockBottom: +(innerHeight - d.b).toFixed(1),
+            dockLeft: d.l,
+            dockRight: +(innerWidth - d.r).toFixed(1),
+          },
+          caps: { hidden: capHidden, count: capRects.length, out: capOut.length, overlapUi: capOverlapUi },
+          panelsHidden: document.querySelector('#cinema-panel').hidden && document.querySelector('#cinema-visual-panel').hidden && document.querySelector('#cinema-music-panel').hidden,
+          expandedCount: [...document.querySelectorAll('[data-panel-trigger], [data-action="toggle-visual"], [data-action="toggle-music"]')].filter((b) => b.getAttribute('aria-expanded') === 'true').length,
+        };
+      })()`);
+      await shot(`ui-${vp.name}-closed.png`);
+      check(
+        `${vp.name}: closed chrome keeps 44px triggers, safe insets, no collisions/overflow and clear captions`,
+        closedLayout.overflowX <= 1 &&
+          closedLayout.under44.length === 0 &&
+          closedLayout.offscreen.length === 0 &&
+          !closedLayout.triggerCollision &&
+          closedLayout.insets.visualLeft >= 8 &&
+          closedLayout.insets.visualTop >= 8 &&
+          closedLayout.insets.musicRight >= 8 &&
+          closedLayout.insets.musicTop >= 8 &&
+          closedLayout.insets.dockBottom >= 8 &&
+          closedLayout.insets.dockLeft >= 8 &&
+          closedLayout.insets.dockRight >= 8 &&
+          closedLayout.panelsHidden &&
+          closedLayout.expandedCount === 0 &&
+          closedLayout.caps.out === 0 &&
+          !closedLayout.caps.overlapUi,
+        JSON.stringify(closedLayout),
+      );
       await openPanel();
       const scrollBefore = await session.evaluate("window.__cb.panelScrollTop(0)");
       await delay(120);
       const layout = await session.evaluate(`(() => {
+        document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
         const panel = document.querySelector('#cinema-panel');
         const dock = document.querySelector('.cinema-dock');
         const pr = panel.getBoundingClientRect();
         const dr = dock.getBoundingClientRect();
+        const dockButtons = [...dock.querySelectorAll('button')].map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            label: (b.getAttribute('aria-label') || b.textContent || '').trim(),
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            scrollW: b.scrollWidth,
+            clientW: b.clientWidth,
+          };
+        });
         const root = document.querySelector('[data-cinema]');
         const main = document.querySelector('[data-cinema-main]');
         const mr = main.getBoundingClientRect();
         const panelStyle = getComputedStyle(panel);
-        const visual = panel.querySelector('[data-visual]');
-        const vr = visual.getBoundingClientRect();
-        const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
         const badTouch = [];
         const small = [];
         for (const el of panel.querySelectorAll('button, input, select')) {
@@ -2539,29 +2949,228 @@ async function main() {
           badTouch,
           offscreenControls: small,
           dockW: Math.round(dr.width),
+          dockButtons,
+          dockClearsPanel: dr.top >= pr.bottom - 1,
           panelW: Math.round(pr.width),
-          visualFits: vr.left >= pr.left - 1 && vr.right <= pr.right + 1 && vr.width > 0,
-          visualOverflowX: visual.scrollWidth - visual.clientWidth,
-          presetColumns: getComputedStyle(visual.querySelector('.cinema-visual__preset-grid')).gridTemplateColumns.split(' ').length,
-          groupColumns: getComputedStyle(visual.querySelector('.cinema-visual__groups')).gridTemplateColumns.split(' ').length,
-          actionDirection: getComputedStyle(visual.querySelector('.cinema-visual__actions')).flexDirection,
-          presetMinHeight: Math.min(...[...visual.querySelectorAll('[data-visual-preset]')].map((b) => Math.round(b.getBoundingClientRect().height))),
+          visualInsidePanel: panel.querySelector('[data-visual]') !== null,
           rootClass: root.className,
         };
       })()`);
-      const closedShot = `ui-${vp.name}-closed.png`;
-      const openShot = `ui-${vp.name}-panel.png`;
-      await shot(openShot);
-      await session.evaluate("window.__cb.scrollTo('[data-visual]')");
-      await delay(160);
-      await shot(`ui-${vp.name}-visual.png`);
+      await shot(`ui-${vp.name}-panel.png`);
+      await closePanel();
+      await openSpeedPanel();
+      const speedPanelLayout = await inspectModePanel('speed');
+      await shot(`ui-${vp.name}-speed-panel.png`);
+      check(
+        `${vp.name}: Playback speed mode stays compact inside the viewport without overflow`,
+        speedPanelLayout.hidden === false &&
+          speedPanelLayout.mode === 'speed' &&
+          speedPanelLayout.visibleSections.join(',') === 'speed' &&
+          speedPanelLayout.expandedModes.join(',') === 'speed' &&
+          speedPanelLayout.inViewport &&
+          speedPanelLayout.overflowX <= 1 &&
+          speedPanelLayout.panelOverflowX <= 1 &&
+          speedPanelLayout.badTouch.length === 0 &&
+          speedPanelLayout.offscreen.length === 0,
+        JSON.stringify(speedPanelLayout),
+      );
+      await closePanel();
+      await openViewPanel();
+      const viewPanelLayout = await inspectModePanel('view');
+      await shot(`ui-${vp.name}-view-panel.png`);
+      check(
+        `${vp.name}: View mode stays compact inside the viewport without overflow`,
+        viewPanelLayout.hidden === false &&
+          viewPanelLayout.mode === 'view' &&
+          viewPanelLayout.visibleSections.join(',') === 'view' &&
+          viewPanelLayout.expandedModes.join(',') === 'view' &&
+          viewPanelLayout.inViewport &&
+          viewPanelLayout.overflowX <= 1 &&
+          viewPanelLayout.panelOverflowX <= 1 &&
+          viewPanelLayout.badTouch.length === 0 &&
+          viewPanelLayout.offscreen.length === 0,
+        JSON.stringify(viewPanelLayout),
+      );
+      await closePanel();
+      await openMusicPanel();
+      await session.evaluate("window.__cb.musicPanelScrollTop(0)");
+      await delay(170);
+      const musicLayout = await session.evaluate(`(async () => {
+        document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
+        const panel = document.querySelector('#cinema-music-panel');
+        const reactive = panel.querySelector('[data-reactive]');
+        const music = panel.querySelector('[data-music]');
+        const toggle = document.querySelector('[data-action="toggle-music"]');
+        const visualToggle = document.querySelector('[data-action="toggle-visual"]');
+        const pr = panel.getBoundingClientRect();
+        const tr = toggle.getBoundingClientRect();
+        const vr = visualToggle.getBoundingClientRect();
+        const dr = document.querySelector('.cinema-dock').getBoundingClientRect();
+        const overlaps = (a, b) => !(a.right <= b.left - 1 || a.left >= b.right + 1 || a.bottom <= b.top - 1 || a.top >= b.bottom + 1);
+        const flower = await import('/js/scene/flower.js?v=18');
+        const b = flower.flowerLayoutFor(innerWidth, innerHeight);
+        const half = b.radius * 1.11;
+        const bloom = { left: b.cx - half, right: b.cx + half, top: b.cy - half, bottom: b.cy + half };
+        const overlapsBloom = !(pr.right <= bloom.left || pr.left >= bloom.right || pr.bottom <= bloom.top || pr.top >= bloom.bottom);
+        const style = getComputedStyle(panel);
+        const badTouch = [];
+        const offscreen = [];
+        const controls = [toggle, ...panel.querySelectorAll('button, input, select')];
+        for (const el of controls) {
+          if (el.closest('[hidden]') || el.offsetParent === null) continue;
+          if (el.classList.contains('sr-only')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const label = (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 32).replace(/\\s+/g, ' ');
+          if (r.left < -1 || r.right > innerWidth + 1) offscreen.push(label + ':' + Math.round(r.left) + '-' + Math.round(r.right));
+          if (el.type === 'range') continue;
+          if (r.height < 38 || r.width < 28) badTouch.push(label + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
+        }
+        return {
+          hidden: panel.hidden,
+          expanded: toggle.getAttribute('aria-expanded'),
+          inert: panel.hasAttribute('inert'),
+          ariaHidden: panel.getAttribute('aria-hidden'),
+          bottomPanelHidden: document.querySelector('#cinema-panel').hidden,
+          panelInViewport: pr.left >= -1 && pr.right <= innerWidth + 1 && pr.top >= -1 && pr.bottom <= innerHeight + 1,
+          toggleInViewport: tr.left >= -1 && tr.right <= innerWidth + 1 && tr.top >= 0 && tr.bottom <= innerHeight + 1,
+          clearsVisualToggle: !(pr.left < vr.right - 1 && pr.right > vr.left + 1 && pr.top < vr.bottom - 1 && pr.bottom > vr.top + 1) || pr.top >= vr.bottom - 1,
+          clearsDock: !overlaps(pr, dr),
+          clearsMusicToggle: !overlaps(pr, tr),
+          verticalGap: +(bloom.top - pr.bottom).toFixed(1),
+          horizontalGap: +(pr.left - bloom.right).toFixed(1),
+          overlapsBloom,
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          reactiveFits: reactive.getBoundingClientRect().left >= pr.left - 1 && reactive.getBoundingClientRect().right <= pr.right + 1 && reactive.scrollWidth - reactive.clientWidth <= 1,
+          musicFits: music.getBoundingClientRect().left >= pr.left - 1 && music.getBoundingClientRect().right <= pr.right + 1 && music.scrollWidth - music.clientWidth <= 1,
+          scrollableByDesign: style.overflowY === 'auto' || style.overflowY === 'scroll',
+          panelMaxH: Math.round(pr.height),
+          panelW: Math.round(pr.width),
+          cardColumns: getComputedStyle(music.querySelector('.cinema-music__cards')).gridTemplateColumns.split(' ').length,
+          reactiveBeforeMusic: Boolean(reactive.compareDocumentPosition(music) & Node.DOCUMENT_POSITION_FOLLOWING),
+          badTouch,
+          offscreen,
+        };
+      })()`);
       await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
       await delay(160);
       await shot(`ui-${vp.name}-reactive-music.png`);
       await session.evaluate("window.__cb.scrollTo('[data-music]')");
       await delay(160);
       await shot(`ui-${vp.name}-music.png`);
-      responsiveReport.push({ viewport: vp.name, ...layout });
+      const musicClearanceOk =
+        !musicLayout.overlapsBloom &&
+        (vp.w > vp.h
+          ? musicLayout.horizontalGap >= 12
+          : musicLayout.verticalGap >= 10 && musicLayout.panelMaxH >= 80);
+      check(
+        `${vp.name}: Music panel opens inside the viewport, clears the bloom and has no horizontal overflow`,
+        musicLayout.hidden === false &&
+          musicLayout.expanded === 'true' &&
+          !musicLayout.inert &&
+          musicLayout.ariaHidden === null &&
+          musicLayout.bottomPanelHidden &&
+          musicLayout.panelInViewport &&
+          musicLayout.toggleInViewport &&
+          musicLayout.clearsVisualToggle &&
+          musicLayout.clearsDock &&
+          musicLayout.clearsMusicToggle &&
+          musicClearanceOk &&
+          musicLayout.overflowX <= 1 &&
+          musicLayout.reactiveFits &&
+          musicLayout.musicFits &&
+          musicLayout.scrollableByDesign &&
+          musicLayout.reactiveBeforeMusic,
+        JSON.stringify({
+          hidden: musicLayout.hidden,
+          expanded: musicLayout.expanded,
+          inert: musicLayout.inert,
+          ariaHidden: musicLayout.ariaHidden,
+          bottomPanelHidden: musicLayout.bottomPanelHidden,
+          panelInViewport: musicLayout.panelInViewport,
+          toggleInViewport: musicLayout.toggleInViewport,
+          clearsVisualToggle: musicLayout.clearsVisualToggle,
+          clearsDock: musicLayout.clearsDock,
+          overlapsBloom: musicLayout.overlapsBloom,
+          verticalGap: musicLayout.verticalGap,
+          horizontalGap: musicLayout.horizontalGap,
+          panelMaxH: musicLayout.panelMaxH,
+          overflowX: musicLayout.overflowX,
+          reactiveFits: musicLayout.reactiveFits,
+          musicFits: musicLayout.musicFits,
+          scrollableByDesign: musicLayout.scrollableByDesign,
+          reactiveBeforeMusic: musicLayout.reactiveBeforeMusic,
+        }),
+      );
+      check(
+        `${vp.name}: Music controls meet minimum touch sizing, stay on screen and cards fit the panel`,
+        musicLayout.badTouch.length === 0 && musicLayout.offscreen.length === 0 && musicLayout.cardColumns >= 1 && musicLayout.cardColumns <= 2,
+        JSON.stringify({ badTouch: musicLayout.badTouch, offscreen: musicLayout.offscreen, cardColumns: musicLayout.cardColumns, panelW: musicLayout.panelW }),
+      );
+      await closeMusicPanel();
+      await openVisualPanel();
+      await session.evaluate("window.__cb.visualPanelScrollTop(0)");
+      await delay(170);
+      const visualLayout = await session.evaluate(`(async () => {
+        document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
+        const panel = document.querySelector('#cinema-visual-panel');
+        const visual = document.querySelector('[data-visual]');
+        const toggle = document.querySelector('[data-action="toggle-visual"]');
+        const pr = panel.getBoundingClientRect();
+        const vr = visual.getBoundingClientRect();
+        const tr = toggle.getBoundingClientRect();
+        const mr = document.querySelector('[data-action="toggle-music"]').getBoundingClientRect();
+        const dr = document.querySelector('.cinema-dock').getBoundingClientRect();
+        const overlaps = (a, b) => !(a.right <= b.left - 1 || a.left >= b.right + 1 || a.bottom <= b.top - 1 || a.top >= b.bottom + 1);
+        const flower = await import('/js/scene/flower.js?v=18');
+        const b = flower.flowerLayoutFor(innerWidth, innerHeight);
+        const half = b.radius * 1.11;
+        const bloom = { left: b.cx - half, right: b.cx + half, top: b.cy - half, bottom: b.cy + half };
+        const overlapsBloom = !(pr.right <= bloom.left || pr.left >= bloom.right || pr.bottom <= bloom.top || pr.top >= bloom.bottom);
+        const style = getComputedStyle(panel);
+        const badTouch = [];
+        const offscreen = [];
+        const controls = [toggle, ...panel.querySelectorAll('button, input, select, summary')];
+        for (const el of controls) {
+          if (el.closest('[hidden]') || el.offsetParent === null) continue;
+          if (el.classList.contains('sr-only')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const label = (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 32).replace(/\\s+/g, ' ');
+          if (r.left < -1 || r.right > innerWidth + 1) offscreen.push(label + ':' + Math.round(r.left) + '-' + Math.round(r.right));
+          if (el.type === 'range') continue;
+          if (r.height < 38 || r.width < 28) badTouch.push(label + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
+        }
+        return {
+          hidden: panel.hidden,
+          expanded: toggle.getAttribute('aria-expanded'),
+          inert: panel.hasAttribute('inert'),
+          ariaHidden: panel.getAttribute('aria-hidden'),
+          bottomPanelHidden: document.querySelector('#cinema-panel').hidden,
+          panelInViewport: pr.left >= -1 && pr.right <= innerWidth + 1 && pr.top >= -1 && pr.bottom <= innerHeight + 1,
+          toggleInViewport: tr.left >= -1 && tr.right <= innerWidth + 1 && tr.top >= 0 && tr.bottom <= innerHeight + 1,
+          clearsVisualToggle: !overlaps(pr, tr),
+          clearsMusicToggle: !overlaps(pr, mr),
+          clearsDock: !overlaps(pr, dr),
+          verticalGap: +(bloom.top - pr.bottom).toFixed(1),
+          horizontalGap: +(bloom.left - pr.right).toFixed(1),
+          overlapsBloom,
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          visualFits: vr.left >= pr.left - 1 && vr.right <= pr.right + 1 && vr.width > 0,
+          visualOverflowX: visual.scrollWidth - visual.clientWidth,
+          scrollableByDesign: style.overflowY === 'auto' || style.overflowY === 'scroll',
+          panelMaxH: Math.round(pr.height),
+          panelW: Math.round(pr.width),
+          presetColumns: getComputedStyle(visual.querySelector('.cinema-visual__preset-grid')).gridTemplateColumns.split(' ').length,
+          groupColumns: getComputedStyle(visual.querySelector('.cinema-visual__groups')).gridTemplateColumns.split(' ').length,
+          actionDirection: getComputedStyle(visual.querySelector('.cinema-visual__actions')).flexDirection,
+          presetMinHeight: Math.min(...[...visual.querySelectorAll('[data-visual-preset]')].map((b) => Math.round(b.getBoundingClientRect().height))),
+          badTouch,
+          offscreen,
+        };
+      })()`);
+      await shot(`ui-${vp.name}-visual.png`);
+      responsiveReport.push({ viewport: vp.name, bottom: layout, music: musicLayout, visual: visualLayout });
       const ok =
         layout.overflowX <= 1 &&
         layout.panelInViewport &&
@@ -2578,25 +3187,89 @@ async function main() {
         layout.badTouch.length === 0,
         layout.badTouch.length ? layout.badTouch.join(', ') : `min target OK (mobile=${vp.mobile})`,
       );
-      const expectedPresetColumns = vp.w <= 680 ? 2 : 4;
-      const expectedGroupColumns = vp.w <= 680 ? 1 : 2;
-      const expectedActionDirection = vp.w <= 680 ? 'column' : 'row';
+      const dockControlsOk =
+        layout.dockButtons.length === 3 &&
+        layout.dockButtons.every(
+          (b) =>
+            b.label.length > 0 &&
+            b.left >= -1 &&
+            b.right <= vp.w + 1 &&
+            b.width >= 44 &&
+            b.height >= 44 &&
+            b.scrollW <= b.clientW + 1,
+        ) &&
+        layout.dockClearsPanel;
+      check(
+        `${vp.name}: three primary dock controls stay readable, touch-sized and clear of the open panel`,
+        dockControlsOk,
+        JSON.stringify({ buttons: layout.dockButtons, clearsPanel: layout.dockClearsPanel }),
+      );
+      const visualClearanceOk =
+        !visualLayout.overlapsBloom &&
+        (vp.w > vp.h
+          ? visualLayout.horizontalGap >= 12
+          : visualLayout.verticalGap >= 10 && visualLayout.panelMaxH >= 120);
+      check(
+        `${vp.name}: visual surface opens inside the viewport, clears the bloom in portrait and landscape, and has no overflow`,
+        visualLayout.hidden === false &&
+          visualLayout.expanded === 'true' &&
+          !visualLayout.inert &&
+          visualLayout.ariaHidden === null &&
+          visualLayout.bottomPanelHidden &&
+          visualLayout.panelInViewport &&
+          visualLayout.toggleInViewport &&
+          visualLayout.clearsVisualToggle &&
+          visualLayout.clearsMusicToggle &&
+          visualLayout.clearsDock &&
+          visualClearanceOk &&
+          visualLayout.overflowX <= 1 &&
+          visualLayout.visualFits &&
+          visualLayout.visualOverflowX <= 1 &&
+          visualLayout.scrollableByDesign,
+        JSON.stringify({
+          hidden: visualLayout.hidden,
+          expanded: visualLayout.expanded,
+          inert: visualLayout.inert,
+          ariaHidden: visualLayout.ariaHidden,
+          bottomPanelHidden: visualLayout.bottomPanelHidden,
+          panelInViewport: visualLayout.panelInViewport,
+          toggleInViewport: visualLayout.toggleInViewport,
+          clearsVisualToggle: visualLayout.clearsVisualToggle,
+          clearsMusicToggle: visualLayout.clearsMusicToggle,
+          clearsDock: visualLayout.clearsDock,
+          overlapsBloom: visualLayout.overlapsBloom,
+          verticalGap: visualLayout.verticalGap,
+          horizontalGap: visualLayout.horizontalGap,
+          panelMaxH: visualLayout.panelMaxH,
+          overflowX: visualLayout.overflowX,
+          visualFits: visualLayout.visualFits,
+          visualOverflowX: visualLayout.visualOverflowX,
+          scrollableByDesign: visualLayout.scrollableByDesign,
+        }),
+      );
+      check(
+        `${vp.name}: visual controls meet minimum touch sizing and stay on screen`,
+        visualLayout.badTouch.length === 0 && visualLayout.offscreen.length === 0,
+        JSON.stringify({ badTouch: visualLayout.badTouch, offscreen: visualLayout.offscreen }),
+      );
       const expectedPresetMinHeight = vp.w <= 680 ? 44 : 38;
       check(
-        `${vp.name}: visual panel grids adapt and fit inside the panel`,
-        layout.visualFits &&
-          layout.visualOverflowX <= 1 &&
-          layout.presetColumns === expectedPresetColumns &&
-          layout.groupColumns === expectedGroupColumns &&
-          layout.actionDirection === expectedActionDirection &&
-          layout.presetMinHeight >= expectedPresetMinHeight,
+        `${vp.name}: visual panel grids adapt and fit inside the floating panel`,
+        visualLayout.visualFits &&
+          visualLayout.visualOverflowX <= 1 &&
+          visualLayout.presetColumns === 2 &&
+          visualLayout.groupColumns === 1 &&
+          visualLayout.actionDirection === 'column' &&
+          visualLayout.presetMinHeight >= expectedPresetMinHeight,
         JSON.stringify({
-          visualFits: layout.visualFits,
-          overflowX: layout.visualOverflowX,
-          presetColumns: layout.presetColumns,
-          groupColumns: layout.groupColumns,
-          actionDirection: layout.actionDirection,
-          presetMinHeight: layout.presetMinHeight,
+          visualFits: visualLayout.visualFits,
+          overflowX: visualLayout.visualOverflowX,
+          presetColumns: visualLayout.presetColumns,
+          groupColumns: visualLayout.groupColumns,
+          actionDirection: visualLayout.actionDirection,
+          presetMinHeight: visualLayout.presetMinHeight,
+          panelW: visualLayout.panelW,
+          panelMaxH: visualLayout.panelMaxH,
         }),
       );
       if (vp.mobile) {
@@ -2605,13 +3278,308 @@ async function main() {
           check(`${vp.name}: auto quality lowers analysis cadence on small screens`, ['low', 'medium'].includes(tierAfterResize.analysis.quality), `tier=${tierAfterResize.analysis.quality}`);
         }
       }
+      await closeVisualPanel();
     }
     report.responsive = responsiveReport;
+
+    /* ================================================================== */
+    /*  M13-D — final responsive/accessibility integration audit           */
+    /* ================================================================== */
+    console.log('\n=== M13-D: responsive, keyboard, focus, ARIA and reduced-motion audit ===');
+    await session.setViewport(1440, 900, false, 1);
+    await delay(350);
+    await closePanel();
+    await closeVisualPanel();
+    await closeMusicPanel();
+    await delay(150);
+    const triggerA11y = await session.evaluate(`(() => {
+      const triggers = [...document.querySelectorAll('[data-panel-trigger], [data-action="toggle-visual"], [data-action="toggle-music"]')];
+      return triggers.map((b) => {
+        const panel = document.getElementById(b.getAttribute('aria-controls') || '');
+        return {
+          action: b.dataset.action || b.dataset.panelTrigger,
+          controls: b.getAttribute('aria-controls'),
+          targetExists: Boolean(panel),
+          label: (b.getAttribute('aria-label') || b.textContent || '').trim(),
+          expanded: b.getAttribute('aria-expanded'),
+          hidden: panel ? panel.hidden : null,
+          inert: panel ? panel.hasAttribute('inert') : null,
+          ariaHidden: panel ? panel.getAttribute('aria-hidden') : null,
+        };
+      });
+    })()`);
+    check(
+      'M13-D all surface triggers wire aria-controls to collapsed hidden panels with accessible labels',
+      triggerA11y.length === 5 &&
+        triggerA11y.every((t) => {
+          const floating = t.action === 'toggle-visual' || t.action === 'toggle-music';
+          return t.action &&
+            t.targetExists &&
+            t.label.length > 0 &&
+            t.expanded === 'false' &&
+            t.hidden === true &&
+            (!floating || (t.inert === true && t.ariaHidden === 'true'));
+        }),
+      JSON.stringify(triggerA11y),
+    );
+
+    /* Keyboard Tab order between the three surface triggers and dock controls. */
+    await session.evaluate("document.querySelector('[data-action=\"toggle-visual\"]').focus()");
+    await pressKey('Tab', 'Tab', 9);
+    const tabToMusic = await session.evaluate(`(() => {
+      const el = document.activeElement;
+      const cs = el ? getComputedStyle(el) : null;
+      return {
+        action: el ? el.dataset.action || el.dataset.panelTrigger || el.tagName : null,
+        focusVisible: Boolean(el && typeof el.matches === 'function' && el.matches(':focus-visible')),
+        outlineStyle: cs ? cs.outlineStyle : null,
+        outlineWidth: cs ? parseFloat(cs.outlineWidth) : 0,
+      };
+    })()`);
+    await pressKey('Tab', 'Tab', 9);
+    const tabIntoMain = await session.evaluate(`(() => {
+      const el = document.activeElement;
+      return {
+        inMain: Boolean(el && el.closest('[data-cinema-main]')),
+        tag: el ? el.tagName : null,
+        action: el ? el.dataset.action || null : null,
+      };
+    })()`);
+    check(
+      'M13-D Tab moves from Visual settings to Music and then into the main transport with visible focus',
+      tabToMusic.action === 'toggle-music' && tabToMusic.focusVisible && tabToMusic.outlineStyle !== 'none' && tabToMusic.outlineWidth >= 2 && tabIntoMain.inMain,
+      JSON.stringify({ tabToMusic, tabIntoMain }),
+    );
+    let dockKeyboard = null;
+    for (let i = 0; i < 24; i += 1) {
+      await pressKey('Tab', 'Tab', 9);
+      const state = await session.evaluate(`(() => {
+        const el = document.activeElement;
+        const dock = el && el.closest ? el.closest('.cinema-dock') : null;
+        const cs = el ? getComputedStyle(el) : null;
+        return {
+          inDock: Boolean(dock),
+          action: el ? el.dataset.action || null : null,
+          focusVisible: Boolean(el && typeof el.matches === 'function' && el.matches(':focus-visible')),
+          outlineStyle: cs ? cs.outlineStyle : null,
+          outlineWidth: cs ? parseFloat(cs.outlineWidth) : 0,
+        };
+      })()`);
+      if (state.inDock) { dockKeyboard = state; break; }
+    }
+    check(
+      'M13-D keyboard Tab reaches the three-control dock with a visible focus ring',
+      Boolean(dockKeyboard && dockKeyboard.inDock && dockKeyboard.action && dockKeyboard.focusVisible && dockKeyboard.outlineStyle !== 'none' && dockKeyboard.outlineWidth >= 2),
+      JSON.stringify(dockKeyboard),
+    );
+
+    /* Audio continuity through every surface switch (visual -> music -> scenes -> speed -> view). */
+    await ensureMusicPlaying();
+    const continuityBefore = await brief();
+    const continuitySourcesBefore = (await probe()).sourceCreations;
+    await openVisualPanel();
+    await delay(220);
+    await closeVisualPanel();
+    await openMusicPanel();
+    await delay(220);
+    await closeMusicPanel();
+    await openPanel();
+    await delay(180);
+    await closePanel();
+    await openSpeedPanel();
+    await delay(180);
+    await closePanel();
+    await openViewPanel();
+    await delay(180);
+    await closePanel();
+    await delay(900);
+    const continuityAfter = await brief();
+    const continuityProbe = await probe();
+    check(
+      'M13-D audio playback and reactive analysis continue through every panel surface switch',
+      continuityAfter.playing === true &&
+        continuityAfter.audioTime > continuityBefore.audioTime + 0.5 &&
+        continuityAfter.analysis.playbackActive === true &&
+        continuityProbe.contexts === 1 &&
+        continuityProbe.sourceCreations === continuitySourcesBefore,
+      JSON.stringify({ before: continuityBefore.audioTime, after: continuityAfter.audioTime, playing: continuityAfter.playing, contexts: continuityProbe.contexts, sourcesBefore: continuitySourcesBefore, sourcesAfter: continuityProbe.sourceCreations }),
+    );
+
+    /* Reduced motion keeps every M13 surface usable and scrollable. */
+    await session.setMediaReducedMotion(true);
+    await session.setViewport(390, 844, true, 1);
+    await delay(380);
+    const reducedSurfaces = [];
+    const inspectReduced = async (open, close, selector, label) => {
+      await open();
+      await delay(180);
+      const state = await session.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        const r = el.getBoundingClientRect();
+        const toggle = document.querySelector(${JSON.stringify(label)});
+        return {
+          hidden: el.hidden,
+          inert: el.hasAttribute('inert'),
+          expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+          inViewport: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          panelOverflowX: el.scrollWidth - el.clientWidth,
+          hasControls: el.querySelectorAll('button, input, select, summary').length > 0,
+          enabledControls: [...el.querySelectorAll('button, input, select, summary')].filter((c) => !c.disabled && !c.closest('[hidden]')).length,
+        };
+      })()`);
+      reducedSurfaces.push({ surface: selector, ...state });
+      await close();
+      await delay(120);
+    };
+    await inspectReduced(openVisualPanel, closeVisualPanel, '#cinema-visual-panel', '[data-action="toggle-visual"]');
+    await inspectReduced(openMusicPanel, closeMusicPanel, '#cinema-music-panel', '[data-action="toggle-music"]');
+    await inspectReduced(openSpeedPanel, closePanel, '#cinema-panel', '[data-action="toggle-speed"]');
+    await inspectReduced(openViewPanel, closePanel, '#cinema-panel', '[data-action="toggle-view"]');
+    check(
+      'M13-D reduced-motion users can open and inspect every surface without overflow while transport stays disabled',
+      reducedSurfaces.every((s) => s.hidden === false && !s.inert && s.expanded === 'true' && s.inViewport && s.overflowX <= 1 && s.panelOverflowX <= 1 && s.hasControls) &&
+        reducedSurfaces[0].enabledControls > 0 &&
+        reducedSurfaces[1].enabledControls > 0 &&
+        reducedSurfaces[3].enabledControls > 0 &&
+        reducedSurfaces[2].enabledControls === 0,
+      JSON.stringify(reducedSurfaces),
+    );
+    await session.setMediaReducedMotion(false);
+    await delay(120);
+
+    /* Coarse-pointer 44px targets across nested M13 action groups and the lyric editor. */
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const coarseViewports = [
+      { name: '320x640', w: 320, h: 640 },
+      { name: '375x812', w: 375, h: 812 },
+      { name: '390x844', w: 390, h: 844 },
+      { name: '768x1024', w: 768, h: 1024 },
+      { name: '844x390', w: 844, h: 390 },
+      { name: '1024x768', w: 1024, h: 768 },
+    ];
+    /* Render the timed lyric editor so Stamp and nudge controls are measurable. */
+    await closePanel();
+    await closeVisualPanel();
+    await openMusicPanel();
+    await session.setFiles('[data-lyrics-input]', [LRC_FIXTURE]);
+    await session.waitFor("document.querySelector('[data-lyrics-badge]').textContent === 'Lyrics · LRC'", 5000, 'LRC loaded for coarse target audit');
+    await delay(240);
+    await closeMusicPanel();
+    const coarseTargets = [];
+    const visibleSizes = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().width > 0 && b.getBoundingClientRect().height > 0).map((b) => { const r = b.getBoundingClientRect(); return { w: +r.width.toFixed(2), h: +r.height.toFixed(2) }; })`;
+    const sizesMeet44 = (list) => list.length > 0 && list.every(({ w, h }) => w >= 43.99 && h >= 43.99);
+    for (const cv of coarseViewports) {
+      await session.setViewport(cv.w, cv.h, true, 1);
+      await delay(320);
+      await closePanel();
+      await closeVisualPanel();
+      await closeMusicPanel();
+      await openSpeedPanel();
+      await delay(340);
+      const speedSizes = await session.evaluate(visibleSizes('#cinema-panel .cinema-speed'));
+      await closePanel();
+      await openVisualPanel();
+      await delay(340);
+      const visualSizes = await session.evaluate(visibleSizes('#cinema-visual-panel .cinema-visual__actions .cinema-chip'));
+      await closeVisualPanel();
+      await openMusicPanel();
+      await delay(340);
+      await session.evaluate("window.__cb.scrollTo('[data-music]')");
+      await delay(140);
+      const musicSizes = await session.evaluate(visibleSizes('#cinema-music-panel .cinema-music__actions .cinema-chip, #cinema-music-panel .cinema-music__custom-actions .cinema-chip, #cinema-music-panel .cinema-music__lyrics-actions .cinema-chip'));
+      const lyricButtons = await session.evaluate(`[...document.querySelectorAll('#cinema-music-panel .cinema-lyric-line__btn')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().width > 0 && b.getBoundingClientRect().height > 0).map((b) => { const r = b.getBoundingClientRect(); return { action: b.dataset.lyricAction || '', label: (b.textContent || '').trim(), w: +r.width.toFixed(2), h: +r.height.toFixed(2) }; })`);
+      const lyricGeometry = await session.evaluate(`(() => {
+        const panel = document.querySelector('#cinema-music-panel');
+        const pr = panel.getBoundingClientRect();
+        const rows = [...panel.querySelectorAll('.cinema-lyric-line')];
+        const controls = [...panel.querySelectorAll('.cinema-lyric-line__controls')];
+        const overflow = [];
+        const outside = [];
+        for (const row of rows) {
+          const rr = row.getBoundingClientRect();
+          const group = row.querySelector('.cinema-lyric-line__controls');
+          if (!group) continue;
+          const gr = group.getBoundingClientRect();
+          if (group.scrollWidth > group.clientWidth + 1 || row.scrollWidth > row.clientWidth + 1) {
+            overflow.push({ row: row.dataset.lyricLine, scrollW: Math.max(group.scrollWidth, row.scrollWidth), clientW: Math.min(group.clientWidth, row.clientWidth) });
+          }
+          if (gr.left < rr.left - 0.5 || gr.right > rr.right + 0.5 || gr.top < rr.top - 0.5 || gr.bottom > rr.bottom + 0.5) outside.push(row.dataset.lyricLine);
+          for (const btn of group.querySelectorAll('.cinema-lyric-line__btn')) {
+            const br = btn.getBoundingClientRect();
+            if (br.left < gr.left - 0.5 || br.right > gr.right + 0.5 || br.top < gr.top - 0.5 || br.bottom > gr.bottom + 0.5) outside.push(row.dataset.lyricLine);
+          }
+        }
+        return {
+          coarse: matchMedia('(pointer: coarse)').matches,
+          panelInViewport: pr.left >= -1 && pr.right <= innerWidth + 1 && pr.top >= -1 && pr.bottom <= innerHeight + 1,
+          rootOverflowX: document.documentElement.scrollWidth - innerWidth,
+          panelOverflowX: panel.scrollWidth - panel.clientWidth,
+          flexWrap: controls.map((el) => getComputedStyle(el).flexWrap),
+          overflow,
+          outside,
+          rowCount: rows.length,
+        };
+      })()`);
+      await closeMusicPanel();
+      const lyricActions = lyricButtons.reduce((acc, b) => { acc[b.action] = (acc[b.action] || 0) + 1; return acc; }, {});
+      const lyricLabels = lyricButtons.map((b) => b.label);
+      const lyricOk =
+        lyricButtons.length === 12 &&
+        lyricActions.stamp === 4 &&
+        lyricActions['nudge-back'] === 4 &&
+        lyricActions['nudge-forward'] === 4 &&
+        lyricLabels.includes('Stamp') &&
+        lyricLabels.includes('−0.1') &&
+        lyricLabels.includes('+0.1') &&
+        sizesMeet44(lyricButtons);
+      const geometryOk =
+        lyricGeometry.coarse &&
+        lyricGeometry.rowCount === 4 &&
+        lyricGeometry.panelInViewport &&
+        lyricGeometry.rootOverflowX <= 1 &&
+        lyricGeometry.panelOverflowX <= 1 &&
+        lyricGeometry.flexWrap.length === 4 &&
+        lyricGeometry.flexWrap.every((value) => value === 'wrap') &&
+        lyricGeometry.overflow.length === 0 &&
+        lyricGeometry.outside.length === 0;
+      coarseTargets.push({
+        viewport: cv.name,
+        speedSizes,
+        visualSizes,
+        musicSizes,
+        lyricButtons,
+        geometry: lyricGeometry,
+        ok:
+          sizesMeet44(speedSizes) &&
+          speedSizes.length === 4 &&
+          sizesMeet44(visualSizes) &&
+          visualSizes.length === 3 &&
+          sizesMeet44(musicSizes) &&
+          musicSizes.length >= 3 &&
+          lyricOk &&
+          geometryOk,
+      });
+    }
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    check(
+      'M13-D coarse-pointer speed, visual, music action and lyric editor controls meet 44px across six viewports with clean wrapping and geometry',
+      coarseTargets.every((c) => c.ok),
+      JSON.stringify(coarseTargets),
+    );
+    /* Restore the built-in poetic text so later mobile caption checks see the default state. */
+    await openMusicPanel();
+    await session.click('[data-lyrics-poetic]');
+    await session.waitFor("/Poetic/i.test(document.querySelector('[data-lyrics-badge]').textContent) && document.querySelector('[data-lyrics-editor]').hidden === true", 4000, 'poetic text restored after coarse audit');
+    await closeMusicPanel();
+    await delay(160);
+    await session.setViewport(1440, 900, false, 1);
+    await delay(260);
 
     /* Small-screen interaction flow and mobile screenshots (390x844). */
     await session.setViewport(390, 844, true, 1);
     await delay(500);
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.m.controls.seek(41.0)");
     await delay(500);
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
@@ -2631,13 +3599,13 @@ async function main() {
     await session.click('[data-reactive-toggle]');
     await session.click('[data-reactive-preset="balanced"]');
     await delay(160);
-    await closePanel();
+    await closeMusicPanel();
     await delay(180);
     /* Mobile captions with real playback. */
     await session.evaluate("window.__cb.clock().seek(2.0)");
     const hasPoetic = await session.evaluate("document.querySelector('[data-captions-toggle]').hidden === false");
     if (hasPoetic) {
-      await openPanel();
+      await openViewPanel();
       await session.click('[data-captions-toggle]');
       await delay(250);
       await closePanel();
@@ -2645,16 +3613,60 @@ async function main() {
       await shot('captions-poetic-mobile.png');
       const mobileCaption = await captionsState();
       check('mobile split captions render both halves within the viewport', mobileCaption.hidden === false && mobileCaption.activeLeft.length > 0 && mobileCaption.activeRight.length > 0 && (await session.evaluate(`(() => { const els = document.querySelectorAll('[data-captions] .cinema-captions__line--active .cinema-captions__half'); return [...els].every((e) => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.width > 0; }); })()`)), JSON.stringify({ left: mobileCaption.activeLeft, right: mobileCaption.activeRight }));
-      await openPanel();
+      await openVisualPanel();
+      await delay(220);
+      const portraitCaptionPanel = await session.evaluate(`(() => {
+        const panel = document.querySelector('#cinema-visual-panel');
+        const layer = document.querySelector('[data-captions]');
+        const pr = panel.getBoundingClientRect();
+        return {
+          panelOpen: !panel.hidden,
+          panelBottom: +pr.bottom.toFixed(1),
+          captionDisplay: getComputedStyle(layer).display,
+          captionHidden: layer.hidden,
+        };
+      })()`);
+      check('portrait visual settings keep captions out of the compact top strip while the panel is open', portraitCaptionPanel.panelOpen && portraitCaptionPanel.captionDisplay === 'none' && portraitCaptionPanel.captionHidden === false, JSON.stringify(portraitCaptionPanel));
+      await closeVisualPanel();
+      await delay(180);
+      const portraitCaptionRestored = await session.evaluate(`(() => {
+        const layer = document.querySelector('[data-captions]');
+        const r = layer.getBoundingClientRect();
+        return { hidden: layer.hidden, display: getComputedStyle(layer).display, width: Math.round(r.width), height: Math.round(r.height) };
+      })()`);
+      check('portrait captions return after closing visual settings', portraitCaptionRestored.hidden === false && portraitCaptionRestored.display !== 'none' && portraitCaptionRestored.width > 0 && portraitCaptionRestored.height > 0, JSON.stringify(portraitCaptionRestored));
+      await openMusicPanel();
+      await delay(200);
+      const portraitMusicCaption = await session.evaluate(`(() => {
+        const panel = document.querySelector('#cinema-music-panel');
+        const layer = document.querySelector('[data-captions]');
+        const pr = panel.getBoundingClientRect();
+        return {
+          panelOpen: !panel.hidden,
+          panelBottom: +pr.bottom.toFixed(1),
+          captionDisplay: getComputedStyle(layer).display,
+          captionHidden: layer.hidden,
+        };
+      })()`);
+      check('portrait Music panel keeps captions out of the compact top strip while open', portraitMusicCaption.panelOpen && portraitMusicCaption.captionDisplay === 'none' && portraitMusicCaption.captionHidden === false, JSON.stringify(portraitMusicCaption));
+      await closeMusicPanel();
+      await delay(180);
+      const portraitCaptionRestoredMusic = await session.evaluate(`(() => {
+        const layer = document.querySelector('[data-captions]');
+        const r = layer.getBoundingClientRect();
+        return { hidden: layer.hidden, display: getComputedStyle(layer).display, width: Math.round(r.width), height: Math.round(r.height) };
+      })()`);
+      check('portrait captions return after closing the Music panel', portraitCaptionRestoredMusic.hidden === false && portraitCaptionRestoredMusic.display !== 'none' && portraitCaptionRestoredMusic.width > 0 && portraitCaptionRestoredMusic.height > 0, JSON.stringify(portraitCaptionRestoredMusic));
+      await openViewPanel();
       await session.click('[data-captions-toggle]');
       await closePanel();
     }
     await shot('ui-mobile-390x844-closed.png');
-    await openPanel();
+    await openMusicPanel();
     await session.evaluate("window.__cb.scrollTo('[data-reactive]')");
     await delay(180);
     await shot('ui-mobile-390x844-panel-reactive.png');
-    await closePanel();
+    await closeMusicPanel();
 
     /* Short landscape panel still reachable. */
     await session.setViewport(844, 390, true, 1);
@@ -2668,6 +3680,48 @@ async function main() {
     check('short landscape keeps the panel inside the viewport with internal scroll', landscape.hidden === false && landscape.top >= -1 && landscape.bottom <= landscape.vh + 1 && landscape.scrollH > landscape.clientH, JSON.stringify(landscape));
     await shot('ui-short-landscape-panel.png');
     await closePanel();
+    await openMusicPanel();
+    await delay(160);
+    const landscapeMusic = await session.evaluate(`(async () => {
+      const panel = document.querySelector('#cinema-music-panel');
+      const toggle = document.querySelector('[data-action="toggle-music"]');
+      const pr = panel.getBoundingClientRect();
+      const tr = toggle.getBoundingClientRect();
+      const style = getComputedStyle(panel);
+      const flower = await import('/js/scene/flower.js?v=18');
+      const b = flower.flowerLayoutFor(innerWidth, innerHeight);
+      const half = b.radius * 1.11;
+      const bloom = { left: b.cx - half, right: b.cx + half };
+      return {
+        hidden: panel.hidden,
+        panelInViewport: pr.left >= -1 && pr.right <= innerWidth + 1 && pr.top >= -1 && pr.bottom <= innerHeight + 1,
+        toggleInViewport: tr.left >= -1 && tr.right <= innerWidth + 1 && tr.top >= 0 && tr.bottom <= innerHeight + 1,
+        bloomClearance: +(pr.left - bloom.right).toFixed(1),
+        panelTop: Math.round(pr.top),
+        panelBottom: Math.round(pr.bottom),
+        panelH: Math.round(pr.height),
+        vh: innerHeight,
+        scrollH: panel.scrollHeight,
+        clientH: panel.clientHeight,
+        overflowY: style.overflowY,
+        overscrollY: style.overscrollBehaviorY,
+        overflowX: document.documentElement.scrollWidth - innerWidth,
+      };
+    })()`);
+    check(
+      'short landscape keeps the Music panel inside the viewport with internal scroll and containment',
+      landscapeMusic.hidden === false &&
+        landscapeMusic.panelInViewport &&
+        landscapeMusic.toggleInViewport &&
+        landscapeMusic.bloomClearance >= 12 &&
+        landscapeMusic.scrollH > landscapeMusic.clientH &&
+        landscapeMusic.overflowY === 'auto' &&
+        landscapeMusic.overscrollY === 'contain' &&
+        landscapeMusic.overflowX <= 1,
+      JSON.stringify(landscapeMusic),
+    );
+    await shot('ui-short-landscape-music-panel.png');
+    await closeMusicPanel();
 
     /* ================================================================== */
     /*  Phase 8b — M12-B touch, orientation, resize and coarse-pointer UX  */
@@ -2692,6 +3746,8 @@ async function main() {
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await session.setViewport(390, 844, true, 1);
     await delay(320);
+    await openPanel();
+    await delay(200);
     const coarseState = await session.evaluate(`(() => {
       const h = (s) => { const el = document.querySelector(s); return el ? Math.round(el.getBoundingClientRect().height) : 0; };
       return {
@@ -2720,13 +3776,17 @@ async function main() {
     })`);
     check('touch dragging the timeline scrubs the 48-second story smoothly', touchScrub.value > 28 && touchScrub.value < 40 && Math.abs(touchScrub.story - touchScrub.value) < 1 && touchScrub.overflowX <= 1, JSON.stringify(touchScrub));
     await session.evaluate("window.__cb.m.controls.seek(41.0); window.__cb.m.controls.resume()");
+    await closePanel();
+    await delay(140);
 
-    await openPanel();
-    await delay(220);
-    await session.evaluate("window.__cb.scrollTo('[data-visual]')");
+    await openVisualPanel();
     await delay(220);
     const visualTouchBefore = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-visual-panel');
       const el = document.querySelector('.cinema-visual__range');
+      const pr = panel.getBoundingClientRect();
+      const pre = el.getBoundingClientRect();
+      panel.scrollTop += (pre.top + pre.height / 2) - (pr.bottom - 30);
       const r = el.getBoundingClientRect();
       return { x: r.left, y: r.top + r.height / 2, w: r.width, value: Number(el.value) };
     })()`);
@@ -2742,19 +3802,52 @@ async function main() {
     })()`);
     check('touch dragging a visual settings slider updates its value on the 44px coarse track', visualTouchAfter.value !== visualTouchBefore.value && visualTouchAfter.field === 'environment.hueShift', JSON.stringify({ before: visualTouchBefore.value, after: visualTouchAfter.value }));
 
-    const scrollBeforeTouch = await session.evaluate("document.querySelector('#cinema-panel').scrollTop");
-    await touchDrag(Array.from({ length: 11 }, (_, i) => ({
+    const scrollBeforeTouch = await session.evaluate("document.querySelector('#cinema-visual-panel').scrollTop");
+    await touchDrag(Array.from({ length: 8 }, (_, i) => ({
       x: visualTouchAfter.x,
-      y: visualTouchAfter.y - i * 16,
+      y: visualTouchAfter.y - i * 12,
       id: 3,
     })));
     const scrollAfterTouch = await session.evaluate(`({
-      top: document.querySelector('#cinema-panel').scrollTop,
-      scrollable: document.querySelector('#cinema-panel').scrollHeight > document.querySelector('#cinema-panel').clientHeight,
+      top: document.querySelector('#cinema-visual-panel').scrollTop,
+      scrollable: document.querySelector('#cinema-visual-panel').scrollHeight > document.querySelector('#cinema-visual-panel').clientHeight,
     })`);
-    check('vertical touch swipes starting on a slider scroll the panel without trapping', scrollAfterTouch.scrollable && scrollAfterTouch.top > scrollBeforeTouch + 60, JSON.stringify({ before: scrollBeforeTouch, after: scrollAfterTouch.top }));
+    check('vertical touch swipes starting on a visual slider scroll the floating panel without trapping', scrollAfterTouch.scrollable && scrollAfterTouch.top > scrollBeforeTouch + 30, JSON.stringify({ before: scrollBeforeTouch, after: scrollAfterTouch.top }));
+
+    const overscrollProbe = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-visual-panel');
+      panel.scrollTop = 0;
+      const r = panel.getBoundingClientRect();
+      return {
+        x: r.left + 8,
+        y: r.top + r.height / 2,
+        overscrollBehaviorY: getComputedStyle(panel).overscrollBehaviorY,
+      };
+    })()`);
+    await touchDrag(Array.from({ length: 8 }, (_, i) => ({
+      x: overscrollProbe.x,
+      y: overscrollProbe.y + i * 12,
+      id: 4,
+    })));
+    const overscrollTop = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-visual-panel');
+      return { top: panel.scrollTop, pageY: window.scrollY, docY: document.scrollingElement.scrollTop };
+    })()`);
+    await session.evaluate("(() => { const panel = document.querySelector('#cinema-visual-panel'); panel.scrollTop = panel.scrollHeight - panel.clientHeight; return panel.scrollTop; })()");
+    await delay(80);
+    await touchDrag(Array.from({ length: 8 }, (_, i) => ({
+      x: overscrollProbe.x,
+      y: overscrollProbe.y - i * 12,
+      id: 5,
+    })));
+    const overscrollBottom = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-visual-panel');
+      return { top: panel.scrollTop, max: panel.scrollHeight - panel.clientHeight, pageY: window.scrollY, docY: document.scrollingElement.scrollTop };
+    })()`);
+    check('visual panel scroll clamps at its bounds and contains overscroll without moving the page', overscrollProbe.overscrollBehaviorY === 'contain' && overscrollTop.top === 0 && overscrollTop.pageY === 0 && overscrollTop.docY === 0 && Math.abs(overscrollBottom.top - overscrollBottom.max) <= 1 && overscrollBottom.pageY === 0 && overscrollBottom.docY === 0, JSON.stringify({ overscrollBehaviorY: overscrollProbe.overscrollBehaviorY, afterTop: overscrollTop, afterBottom: overscrollBottom }));
+
     await session.evaluate("window.__cb.m.controls.setVisualSettings(window.__cb.m.applyVisualPreset('crystal-paradise'))");
-    await closePanel();
+    await closeVisualPanel();
     await delay(160);
 
     const orientation = [];
@@ -2788,7 +3881,7 @@ async function main() {
     /* Hide/restore interface + Escape handling. */
     await session.setViewport(1440, 900, false, 1);
     await delay(350);
-    await openPanel();
+    await openViewPanel();
     await session.click('[data-action="hide-interface"]');
     await delay(180);
     const concealed = await session.evaluate(`(() => ({
@@ -2809,6 +3902,68 @@ async function main() {
     }))()`);
     check('Escape restores the interface and returns focus to the panel toggle', restoredUi.concealed === false && restoredUi.inert === false && restoredUi.focusOnPanelToggle === true, JSON.stringify(restoredUi));
 
+    /* M13-A: hiding the interface while visual settings is open also inerts
+       and conceals the dedicated floating shell, and Escape restores it. */
+    await openVisualPanel();
+    await session.evaluate("document.querySelector('[data-action=\"hide-interface\"]').click()");
+    await delay(380);
+    const concealedVisual = await session.evaluate(`(() => {
+      const root = document.querySelector('[data-cinema]');
+      const shell = document.querySelector('[data-visual-shell]');
+      const panel = document.querySelector('#cinema-visual-panel');
+      return {
+        concealed: root.classList.contains('is-concealed'),
+        shellInert: shell.hasAttribute('inert'),
+        shellAriaHidden: shell.getAttribute('aria-hidden'),
+        panelHidden: panel.hidden,
+        panelInert: panel.hasAttribute('inert'),
+        focusOnRestore: document.activeElement === document.querySelector('[data-action="restore"]'),
+        shellVisibility: getComputedStyle(shell).visibility,
+      };
+    })()`);
+    check('Hide interface conceals, inerts and closes the visual settings shell', concealedVisual.concealed && concealedVisual.shellInert && concealedVisual.shellAriaHidden === 'true' && concealedVisual.panelHidden && concealedVisual.panelInert && concealedVisual.focusOnRestore && concealedVisual.shellVisibility === 'hidden', JSON.stringify(concealedVisual));
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(160);
+    const restoredVisual = await session.evaluate(`(() => ({
+      concealed: document.querySelector('[data-cinema]').classList.contains('is-concealed'),
+      shellInert: document.querySelector('[data-visual-shell]').hasAttribute('inert'),
+      shellAriaHidden: document.querySelector('[data-visual-shell]').getAttribute('aria-hidden'),
+      panelHidden: document.querySelector('#cinema-visual-panel').hidden,
+      focusOnPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+    }))()`);
+    check('Escape restores the visual settings shell to the page', restoredVisual.concealed === false && !restoredVisual.shellInert && restoredVisual.shellAriaHidden === null && restoredVisual.panelHidden && restoredVisual.focusOnPanelToggle, JSON.stringify(restoredVisual));
+
+    /* M13-B: hiding the interface while the Music panel is open inerts and
+       conceals the music shell, closes the panel, and Escape restores it. */
+    await openMusicPanel();
+    await session.evaluate("document.querySelector('[data-action=\"hide-interface\"]').click()");
+    await delay(380);
+    const concealedMusic = await session.evaluate(`(() => {
+      const root = document.querySelector('[data-cinema]');
+      const shell = document.querySelector('[data-music-shell]');
+      const panel = document.querySelector('#cinema-music-panel');
+      return {
+        concealed: root.classList.contains('is-concealed'),
+        shellInert: shell.hasAttribute('inert'),
+        shellAriaHidden: shell.getAttribute('aria-hidden'),
+        panelHidden: panel.hidden,
+        panelInert: panel.hasAttribute('inert'),
+        focusOnRestore: document.activeElement === document.querySelector('[data-action="restore"]'),
+        shellVisibility: getComputedStyle(shell).visibility,
+      };
+    })()`);
+    check('Hide interface conceals, inerts and closes the Music shell', concealedMusic.concealed && concealedMusic.shellInert && concealedMusic.shellAriaHidden === 'true' && concealedMusic.panelHidden && concealedMusic.panelInert && concealedMusic.focusOnRestore && concealedMusic.shellVisibility === 'hidden', JSON.stringify(concealedMusic));
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(160);
+    const restoredMusic = await session.evaluate(`(() => ({
+      concealed: document.querySelector('[data-cinema]').classList.contains('is-concealed'),
+      shellInert: document.querySelector('[data-music-shell]').hasAttribute('inert'),
+      shellAriaHidden: document.querySelector('[data-music-shell]').getAttribute('aria-hidden'),
+      panelHidden: document.querySelector('#cinema-music-panel').hidden,
+      focusOnPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+    }))()`);
+    check('Escape restores the Music shell to the page', restoredMusic.concealed === false && !restoredMusic.shellInert && restoredMusic.shellAriaHidden === null && restoredMusic.panelHidden && restoredMusic.focusOnPanelToggle, JSON.stringify(restoredMusic));
+
     /* ================================================================== */
     /*  Phase 9 — performance profile, repeated loops and leak checks      */
     /* ================================================================== */
@@ -2818,6 +3973,8 @@ async function main() {
     await session.evaluate("window.__cb.clock().seek(1)");
     await ensureMusicPlaying();
     await closePanel();
+    await closeVisualPanel();
+    await closeMusicPanel();
     await delay(400);
     const fpsDesktop = await measureFps(session, 2200);
     async function measureFps(s, ms) {
@@ -2908,12 +4065,45 @@ async function main() {
     await session.setViewport(1440, 900, false, 1);
     await delay(250);
 
-    /* Closing the panel from inside returns focus to the panel toggle. */
-    await openPanel();
+    /* M13-A: closing the floating visual panel from inside returns focus to
+       its top-left toggle, and both panels stay mutually exclusive. */
+    await openVisualPanel();
     await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    const visualFocusBefore = await session.evaluate(`(() => ({
+      insidePanel: document.querySelector('#cinema-visual-panel').contains(document.activeElement),
+      active: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.visualPreset : '',
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-visual\"]').click()");
+    await delay(150);
+    const visualFocusAfter = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-visual-panel').hidden,
+      panelInert: document.querySelector('#cinema-visual-panel').hasAttribute('inert'),
+      ariaHidden: document.querySelector('#cinema-visual-panel').getAttribute('aria-hidden'),
+      insidePanel: document.querySelector('#cinema-visual-panel').contains(document.activeElement),
+      onVisualToggle: document.activeElement === document.querySelector('[data-action="toggle-visual"]'),
+      expanded: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('closing visual settings from a focused control returns focus to its toggle and re-inerts the surface', visualFocusBefore.insidePanel && visualFocusBefore.active === 'cosmic-dream' && visualFocusAfter.panelHidden && visualFocusAfter.panelInert && visualFocusAfter.ariaHidden === 'true' && !visualFocusAfter.insidePanel && visualFocusAfter.onVisualToggle && visualFocusAfter.expanded === 'false', JSON.stringify({ visualFocusBefore, visualFocusAfter }));
+
+    await openVisualPanel();
+    await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(150);
+    const visualEscape = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-visual-panel').hidden,
+      panelInert: document.querySelector('#cinema-visual-panel').hasAttribute('inert'),
+      ariaHidden: document.querySelector('#cinema-visual-panel').getAttribute('aria-hidden'),
+      onVisualToggle: document.activeElement === document.querySelector('[data-action="toggle-visual"]'),
+      expanded: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+    }))()`);
+    check('Escape closes the visual panel, inerts it and restores focus to the visual toggle', visualEscape.panelHidden && visualEscape.panelInert && visualEscape.ariaHidden === 'true' && visualEscape.onVisualToggle && visualEscape.expanded === 'false' && visualEscape.bottomHidden, JSON.stringify(visualEscape));
+
+    await openPanel();
+    await session.evaluate("document.querySelector('[data-scene=\"grand-bloom\"]').focus()");
     const focusBeforeClose = await session.evaluate(`(() => ({
       insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
-      active: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.visualPreset : '',
+      active: document.activeElement ? document.activeElement.dataset.scene : '',
     }))()`);
     await session.evaluate("document.querySelector('[data-action=\"toggle-panel\"]').click()");
     await delay(140);
@@ -2923,7 +4113,518 @@ async function main() {
       onPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
       expanded: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
     }))()`);
-    check('closing the panel from a focused control returns focus to the panel toggle', focusBeforeClose.insidePanel && focusBeforeClose.active === 'cosmic-dream' && focusAfterClose.panelHidden && !focusAfterClose.insidePanel && focusAfterClose.onPanelToggle && focusAfterClose.expanded === 'false', JSON.stringify({ focusBeforeClose, focusAfterClose }));
+    check('closing the bottom panel from a focused control returns focus to the panel toggle', focusBeforeClose.insidePanel && focusBeforeClose.active === 'grand-bloom' && focusAfterClose.panelHidden && !focusAfterClose.insidePanel && focusAfterClose.onPanelToggle && focusAfterClose.expanded === 'false', JSON.stringify({ focusBeforeClose, focusAfterClose }));
+
+    await openSpeedPanel();
+    await session.evaluate("document.querySelector('[data-speed=\"2\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-visual\"]').click()");
+    await delay(160);
+    const switchToVisualFocus = await session.evaluate(`(() => ({
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      bottomFocused: document.querySelector('#cinema-panel').contains(document.activeElement),
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+      onVisualToggle: document.activeElement === document.querySelector('[data-action="toggle-visual"]'),
+      onPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+      expandedVisual: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly from the bottom panel to visual settings hands focus to the visual toggle', switchToVisualFocus.bottomHidden && !switchToVisualFocus.bottomFocused && !switchToVisualFocus.visualHidden && switchToVisualFocus.onVisualToggle && !switchToVisualFocus.onPanelToggle && switchToVisualFocus.expandedVisual === 'true', JSON.stringify(switchToVisualFocus));
+
+    await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-panel\"]').click()");
+    await delay(160);
+    const switchToBottomFocus = await session.evaluate(`(() => ({
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+      visualFocused: document.querySelector('#cinema-visual-panel').contains(document.activeElement),
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      onPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+      onVisualToggle: document.activeElement === document.querySelector('[data-action="toggle-visual"]'),
+      expandedPanel: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly back from visual settings to the bottom panel hands focus to the panel toggle', switchToBottomFocus.visualHidden && !switchToBottomFocus.visualFocused && !switchToBottomFocus.bottomHidden && switchToBottomFocus.onPanelToggle && !switchToBottomFocus.onVisualToggle && switchToBottomFocus.expandedPanel === 'true', JSON.stringify(switchToBottomFocus));
+    await closePanel();
+
+    await openVisualPanel();
+    await openPanel();
+    const mutualPanels = await session.evaluate(`(() => ({
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      bottomExpanded: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+      visualExpanded: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+      visualInert: document.querySelector('#cinema-visual-panel').hasAttribute('inert'),
+    }))()`);
+    check('visual settings and the bottom panel are mutually exclusive surfaces', mutualPanels.bottomHidden === false && mutualPanels.bottomExpanded === 'true' && mutualPanels.visualHidden && mutualPanels.visualExpanded === 'false' && mutualPanels.visualInert, JSON.stringify(mutualPanels));
+    await closePanel();
+
+    /* M13-C: Playback speed and View triggers, Escape and mode handoff. */
+    await openSpeedPanel();
+    await session.evaluate("document.querySelector('[data-speed=\"2\"]').focus()");
+    const speedFocusBefore = await session.evaluate(`(() => ({
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      active: document.activeElement ? document.activeElement.dataset.speed : '',
+      mode: document.querySelector('#cinema-panel').dataset.panelMode,
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-speed\"]').click()");
+    await delay(140);
+    const speedFocusAfter = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-panel').hidden,
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      onSpeedToggle: document.activeElement === document.querySelector('[data-action="toggle-speed"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].map((b) => b.getAttribute('aria-expanded')),
+    }))()`);
+    check(
+      'M13-C closing Playback speed from a focused control returns focus to the speed trigger and clears aria-expanded',
+      speedFocusBefore.insidePanel &&
+        speedFocusBefore.active === '2' &&
+        speedFocusBefore.mode === 'speed' &&
+        speedFocusAfter.panelHidden &&
+        !speedFocusAfter.insidePanel &&
+        speedFocusAfter.onSpeedToggle &&
+        speedFocusAfter.expanded.every((value) => value === 'false'),
+      JSON.stringify({ speedFocusBefore, speedFocusAfter }),
+    );
+
+    await openSpeedPanel();
+    await session.evaluate("document.querySelector('[data-speed=\"2\"]').focus()");
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(140);
+    const speedEscape = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-panel').hidden,
+      onSpeedToggle: document.activeElement === document.querySelector('[data-action="toggle-speed"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].map((b) => b.getAttribute('aria-expanded')),
+    }))()`);
+    check(
+      'M13-C Escape closes the active speed panel and restores focus to the Playback speed trigger',
+      speedEscape.panelHidden &&
+        speedEscape.onSpeedToggle &&
+        speedEscape.expanded.every((value) => value === 'false'),
+      JSON.stringify(speedEscape),
+    );
+
+    await openViewPanel();
+    await session.evaluate("document.querySelector('[data-action=\"fullscreen\"]').focus()");
+    const viewFocusBefore = await session.evaluate(`(() => ({
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      active: document.activeElement ? document.activeElement.dataset.action : '',
+      mode: document.querySelector('#cinema-panel').dataset.panelMode,
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-view\"]').click()");
+    await delay(140);
+    const viewFocusAfter = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-panel').hidden,
+      insidePanel: document.querySelector('#cinema-panel').contains(document.activeElement),
+      onViewToggle: document.activeElement === document.querySelector('[data-action="toggle-view"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].map((b) => b.getAttribute('aria-expanded')),
+    }))()`);
+    check(
+      'M13-C closing View from a focused control returns focus to the View trigger and clears aria-expanded',
+      viewFocusBefore.insidePanel &&
+        viewFocusBefore.active === 'fullscreen' &&
+        viewFocusBefore.mode === 'view' &&
+        viewFocusAfter.panelHidden &&
+        !viewFocusAfter.insidePanel &&
+        viewFocusAfter.onViewToggle &&
+        viewFocusAfter.expanded.every((value) => value === 'false'),
+      JSON.stringify({ viewFocusBefore, viewFocusAfter }),
+    );
+
+    await openViewPanel();
+    await session.evaluate("document.querySelector('[data-action=\"fullscreen\"]').focus()");
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(140);
+    const viewEscape = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-panel').hidden,
+      onViewToggle: document.activeElement === document.querySelector('[data-action="toggle-view"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].map((b) => b.getAttribute('aria-expanded')),
+    }))()`);
+    check(
+      'M13-C Escape closes the active View panel and restores focus to the View trigger',
+      viewEscape.panelHidden &&
+        viewEscape.onViewToggle &&
+        viewEscape.expanded.every((value) => value === 'false'),
+      JSON.stringify(viewEscape),
+    );
+
+    await openSpeedPanel();
+    await session.evaluate("document.querySelector('[data-speed=\"2\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-view\"]').focus(); document.querySelector('[data-action=\"toggle-view\"]').click()");
+    await delay(160);
+    const speedToView = await session.evaluate(`(() => ({
+      mode: document.querySelector('#cinema-panel').dataset.panelMode,
+      hidden: document.querySelector('#cinema-panel').hidden,
+      onViewToggle: document.activeElement === document.querySelector('[data-action="toggle-view"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-speed\"]').focus(); document.querySelector('[data-action=\"toggle-speed\"]').click()");
+    await delay(160);
+    const viewToSpeed = await session.evaluate(`(() => ({
+      mode: document.querySelector('#cinema-panel').dataset.panelMode,
+      hidden: document.querySelector('#cinema-panel').hidden,
+      onSpeedToggle: document.activeElement === document.querySelector('[data-action="toggle-speed"]'),
+      expanded: [...document.querySelectorAll('[data-panel-trigger]')].filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.panelTrigger),
+    }))()`);
+    check(
+      'M13-C switching directly between speed and view modes keeps the active trigger focused and aria-expanded in sync',
+      speedToView.mode === 'view' &&
+        !speedToView.hidden &&
+        speedToView.onViewToggle &&
+        speedToView.expanded.join(',') === 'view' &&
+        viewToSpeed.mode === 'speed' &&
+        !viewToSpeed.hidden &&
+        viewToSpeed.onSpeedToggle &&
+        viewToSpeed.expanded.join(',') === 'speed',
+      JSON.stringify({ speedToView, viewToSpeed }),
+    );
+    await closePanel();
+
+    /* M13-B: Music panel focus, Escape, direct switching, playback continuity
+       and three-way mutual exclusion. */
+    await playBuiltinTrack('cosmic-awakening');
+    await ensureMusicPlaying();
+    await session.waitFor('window.__cb.brief().playing === true && window.__cb.brief().audioTime > 0.3', 6000, 'playback before panel interactions');
+    await delay(180);
+    const continuityStart = await brief();
+
+    await openPanel();
+    await openSpeedPanel();
+    await openViewPanel();
+    await openSpeedPanel();
+    await closePanel();
+    await delay(180);
+    const modeCycleAudio = await brief();
+    check(
+      'M13-C audio playback and reactive analysis continue across Scenes, Playback speed and View panel modes',
+      modeCycleAudio.playing === true &&
+        modeCycleAudio.trackId === continuityStart.trackId &&
+        modeCycleAudio.analysis.available === true &&
+        modeCycleAudio.audioTime > continuityStart.audioTime + 0.1,
+      JSON.stringify({ start: { audio: continuityStart.audioTime, track: continuityStart.trackId }, end: { audio: modeCycleAudio.audioTime, track: modeCycleAudio.trackId, playing: modeCycleAudio.playing, analysis: modeCycleAudio.analysis.available } }),
+    );
+
+    await openMusicPanel();
+    await session.evaluate("document.querySelector('[data-reactive-preset=\"subtle\"]').focus()");
+    const musicFocusBefore = await session.evaluate(`(() => ({
+      insidePanel: document.querySelector('#cinema-music-panel').contains(document.activeElement),
+      active: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.reactivePreset : '',
+    }))()`);
+    await session.evaluate("document.querySelector('[data-action=\"toggle-music\"]').click()");
+    await delay(160);
+    const musicFocusAfter = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-music-panel').hidden,
+      panelInert: document.querySelector('#cinema-music-panel').hasAttribute('inert'),
+      ariaHidden: document.querySelector('#cinema-music-panel').getAttribute('aria-hidden'),
+      insidePanel: document.querySelector('#cinema-music-panel').contains(document.activeElement),
+      onMusicToggle: document.activeElement === document.querySelector('[data-action="toggle-music"]'),
+      expanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('closing Music panel from a focused control returns focus to the Music toggle and re-inerts the surface', musicFocusBefore.insidePanel && musicFocusBefore.active === 'subtle' && musicFocusAfter.panelHidden && musicFocusAfter.panelInert && musicFocusAfter.ariaHidden === 'true' && !musicFocusAfter.insidePanel && musicFocusAfter.onMusicToggle && musicFocusAfter.expanded === 'false', JSON.stringify({ musicFocusBefore, musicFocusAfter }));
+
+    await openMusicPanel();
+    await session.evaluate("document.querySelector('[data-reactive-preset=\"subtle\"]').focus()");
+    await session.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await delay(150);
+    const musicEscape = await session.evaluate(`(() => ({
+      panelHidden: document.querySelector('#cinema-music-panel').hidden,
+      panelInert: document.querySelector('#cinema-music-panel').hasAttribute('inert'),
+      ariaHidden: document.querySelector('#cinema-music-panel').getAttribute('aria-hidden'),
+      onMusicToggle: document.activeElement === document.querySelector('[data-action="toggle-music"]'),
+      expanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+    }))()`);
+    check('Escape closes the Music panel, inerts it and restores focus to the Music toggle', musicEscape.panelHidden && musicEscape.panelInert && musicEscape.ariaHidden === 'true' && musicEscape.onMusicToggle && musicEscape.expanded === 'false' && musicEscape.bottomHidden && musicEscape.visualHidden, JSON.stringify(musicEscape));
+
+    await openPanel();
+    await session.evaluate("document.querySelector('[data-scene=\"grand-bloom\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-music\"]').click()");
+    await delay(160);
+    const switchBottomMusic = await session.evaluate(`(() => ({
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      bottomExpanded: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+      bottomFocused: document.querySelector('#cinema-panel').contains(document.activeElement),
+      musicHidden: document.querySelector('#cinema-music-panel').hidden,
+      musicInert: document.querySelector('#cinema-music-panel').hasAttribute('inert'),
+      onMusicToggle: document.activeElement === document.querySelector('[data-action="toggle-music"]'),
+      musicExpanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly from the bottom panel to Music closes the bottom panel and hands focus to the Music toggle', switchBottomMusic.bottomHidden && switchBottomMusic.bottomExpanded === 'false' && !switchBottomMusic.bottomFocused && !switchBottomMusic.musicHidden && !switchBottomMusic.musicInert && switchBottomMusic.onMusicToggle && switchBottomMusic.musicExpanded === 'true', JSON.stringify(switchBottomMusic));
+
+    await openVisualPanel();
+    await session.evaluate("document.querySelector('[data-visual-preset=\"cosmic-dream\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-music\"]').click()");
+    await delay(160);
+    const switchVisualMusic = await session.evaluate(`(() => ({
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+      visualFocused: document.querySelector('#cinema-visual-panel').contains(document.activeElement),
+      visualExpanded: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+      musicHidden: document.querySelector('#cinema-music-panel').hidden,
+      onMusicToggle: document.activeElement === document.querySelector('[data-action="toggle-music"]'),
+      musicExpanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly from visual settings to Music closes visual settings and hands focus to the Music toggle', switchVisualMusic.visualHidden && !switchVisualMusic.visualFocused && switchVisualMusic.visualExpanded === 'false' && !switchVisualMusic.musicHidden && switchVisualMusic.onMusicToggle && switchVisualMusic.musicExpanded === 'true', JSON.stringify(switchVisualMusic));
+
+    await session.evaluate("document.querySelector('[data-reactive-preset=\"subtle\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-visual\"]').click()");
+    await delay(160);
+    const switchMusicVisual = await session.evaluate(`(() => ({
+      musicHidden: document.querySelector('#cinema-music-panel').hidden,
+      musicFocused: document.querySelector('#cinema-music-panel').contains(document.activeElement),
+      musicExpanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+      visualHidden: document.querySelector('#cinema-visual-panel').hidden,
+      onVisualToggle: document.activeElement === document.querySelector('[data-action="toggle-visual"]'),
+      visualExpanded: document.querySelector('[data-action="toggle-visual"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly from Music to visual settings closes Music and hands focus to the visual toggle', switchMusicVisual.musicHidden && !switchMusicVisual.musicFocused && switchMusicVisual.musicExpanded === 'false' && !switchMusicVisual.visualHidden && switchMusicVisual.onVisualToggle && switchMusicVisual.visualExpanded === 'true', JSON.stringify(switchMusicVisual));
+
+    await openMusicPanel();
+    await session.evaluate("document.querySelector('[data-reactive-preset=\"subtle\"]').focus()");
+    await session.evaluate("document.querySelector('[data-action=\"toggle-panel\"]').click()");
+    await delay(160);
+    const switchMusicBottom = await session.evaluate(`(() => ({
+      musicHidden: document.querySelector('#cinema-music-panel').hidden,
+      musicFocused: document.querySelector('#cinema-music-panel').contains(document.activeElement),
+      musicExpanded: document.querySelector('[data-action="toggle-music"]').getAttribute('aria-expanded'),
+      bottomHidden: document.querySelector('#cinema-panel').hidden,
+      onPanelToggle: document.activeElement === document.querySelector('[data-action="toggle-panel"]'),
+      bottomExpanded: document.querySelector('[data-action="toggle-panel"]').getAttribute('aria-expanded'),
+    }))()`);
+    check('switching directly from Music to the bottom panel closes Music and hands focus to the panel toggle', switchMusicBottom.musicHidden && !switchMusicBottom.musicFocused && switchMusicBottom.musicExpanded === 'false' && !switchMusicBottom.bottomHidden && switchMusicBottom.onPanelToggle && switchMusicBottom.bottomExpanded === 'true', JSON.stringify(switchMusicBottom));
+
+    const threeWaySteps = [
+      { label: 'bottom->visual', click: '[data-action="toggle-visual"]', expected: { music: false, visual: true, bottom: false } },
+      { label: 'visual->music', click: '[data-action="toggle-music"]', expected: { music: true, visual: false, bottom: false } },
+      { label: 'music->bottom', click: '[data-action="toggle-panel"]', expected: { music: false, visual: false, bottom: true } },
+      { label: 'bottom->music', click: '[data-action="toggle-music"]', expected: { music: true, visual: false, bottom: false } },
+      { label: 'music->visual', click: '[data-action="toggle-visual"]', expected: { music: false, visual: true, bottom: false } },
+      { label: 'visual->bottom', click: '[data-action="toggle-panel"]', expected: { music: false, visual: false, bottom: true } },
+      { label: 'bottom->closed', click: '[data-action="toggle-panel"]', expected: { music: false, visual: false, bottom: false } },
+    ];
+    const threeWay = [];
+    for (const step of threeWaySteps) {
+      await session.click(step.click);
+      await delay(180);
+      const panels = await session.evaluate(`(() => ({
+        music: !document.querySelector('#cinema-music-panel').hidden,
+        visual: !document.querySelector('#cinema-visual-panel').hidden,
+        bottom: !document.querySelector('#cinema-panel').hidden,
+      }))()`);
+      const audio = await brief();
+      threeWay.push({
+        label: step.label,
+        panels,
+        exclusive:
+          Number(panels.music) + Number(panels.visual) + Number(panels.bottom) <= 1 &&
+          panels.music === step.expected.music &&
+          panels.visual === step.expected.visual &&
+          panels.bottom === step.expected.bottom,
+        playing: audio.playing,
+        trackId: audio.trackId,
+        audioTime: audio.audioTime,
+        analysisAvailable: audio.analysis.available,
+      });
+    }
+    check(
+      'Music, visual settings and the bottom panel are mutually exclusive (only one open at a time)',
+      threeWay.every((step) => step.exclusive),
+      JSON.stringify(threeWay.map((step) => ({ label: step.label, panels: step.panels, exclusive: step.exclusive }))),
+    );
+    const threeWayProgress = threeWay.length > 1 && threeWay[threeWay.length - 1].audioTime > threeWay[0].audioTime + 0.5;
+    check(
+      'audio playback and reactive analysis continue through every switch between all three surfaces',
+      threeWayProgress &&
+        threeWay.every((step, index) =>
+          step.playing === true &&
+          step.trackId === continuityStart.trackId &&
+          step.analysisAvailable === true &&
+          step.audioTime > continuityStart.audioTime + 0.1 &&
+          (index === 0 || step.audioTime >= threeWay[index - 1].audioTime - 0.25),
+        ),
+      JSON.stringify({
+        start: { audio: continuityStart.audioTime, track: continuityStart.trackId },
+        progress: threeWayProgress,
+        steps: threeWay.map((step) => ({ label: step.label, audio: step.audioTime, playing: step.playing, track: step.trackId, analysis: step.analysisAvailable })),
+      }),
+    );
+
+    const continuityEnd = await brief();
+    check(
+      'audio playback and reactive analysis continue across Music panel open/close, Escape and panel switches',
+      continuityStart.playing === true &&
+        continuityEnd.playing === true &&
+        continuityEnd.trackId === continuityStart.trackId &&
+        continuityEnd.audioTime > continuityStart.audioTime + 0.5 &&
+        continuityEnd.analysis.available === true,
+      JSON.stringify({ start: { audio: continuityStart.audioTime, playing: continuityStart.playing, track: continuityStart.trackId }, end: { audio: continuityEnd.audioTime, playing: continuityEnd.playing, track: continuityEnd.trackId } }),
+    );
+
+    /* Music panel wheel scrolling stays contained to the floating surface. */
+    await openMusicPanel();
+    await session.evaluate("window.__cb.musicPanelScrollTop(0)");
+    await delay(140);
+    const musicWheelPoint = await session.evaluate(`(() => {
+      const r = document.querySelector('#cinema-music-panel').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: Math.round(musicWheelPoint.x),
+      y: Math.round(musicWheelPoint.y),
+      deltaX: 0,
+      deltaY: 260,
+    });
+    await delay(260);
+    const scrollContainment = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-music-panel');
+      return {
+        panelScroll: panel.scrollTop,
+        pageScroll: window.scrollY,
+        rootScroll: document.scrollingElement ? document.scrollingElement.scrollTop : 0,
+        overscrollY: getComputedStyle(panel).overscrollBehaviorY,
+        hidden: panel.hidden,
+      };
+    })()`);
+    check(
+      'Music panel scrolls internally without moving the page',
+      scrollContainment.hidden === false &&
+        scrollContainment.panelScroll > 0 &&
+        scrollContainment.pageScroll === 0 &&
+        scrollContainment.rootScroll === 0 &&
+        scrollContainment.overscrollY === 'contain',
+      JSON.stringify(scrollContainment),
+    );
+    await session.evaluate("(() => { const panel = document.querySelector('#cinema-music-panel'); panel.scrollTop = 0; return panel.scrollTop; })()");
+    await delay(120);
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: Math.round(musicWheelPoint.x),
+      y: Math.round(musicWheelPoint.y),
+      deltaX: 0,
+      deltaY: -260,
+    });
+    await delay(220);
+    const topOverscroll = await session.evaluate(`(() => ({
+      panelScroll: document.querySelector('#cinema-music-panel').scrollTop,
+      pageScroll: window.scrollY,
+      rootScroll: document.scrollingElement ? document.scrollingElement.scrollTop : 0,
+    }))()`);
+    const bottomScrollTarget = await session.evaluate("(() => { const panel = document.querySelector('#cinema-music-panel'); panel.scrollTop = panel.scrollHeight - panel.clientHeight; return panel.scrollTop; })()");
+    await delay(120);
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: Math.round(musicWheelPoint.x),
+      y: Math.round(musicWheelPoint.y),
+      deltaX: 0,
+      deltaY: 260,
+    });
+    await delay(220);
+    const bottomOverscroll = await session.evaluate(`(() => {
+      const panel = document.querySelector('#cinema-music-panel');
+      return {
+        panelScroll: panel.scrollTop,
+        maxScroll: panel.scrollHeight - panel.clientHeight,
+        pageScroll: window.scrollY,
+        rootScroll: document.scrollingElement ? document.scrollingElement.scrollTop : 0,
+      };
+    })()`);
+    check(
+      'Music panel overscroll at the top and bottom boundaries stays contained without moving the page',
+      topOverscroll.panelScroll === 0 &&
+        bottomScrollTarget > 0 &&
+        bottomOverscroll.panelScroll >= bottomOverscroll.maxScroll - 1 &&
+        topOverscroll.pageScroll === 0 &&
+        bottomOverscroll.pageScroll === 0 &&
+        topOverscroll.rootScroll === 0 &&
+        bottomOverscroll.rootScroll === 0,
+      JSON.stringify({ topOverscroll, bottomOverscroll }),
+    );
+    await closeMusicPanel();
+
+    /* Landscape captions reflow to the left column while the Music panel is
+       open on the right, staying clear of both panel and bloom. */
+    await openViewPanel();
+    await session.evaluate("window.__cb.clock().resume()");
+    await session.evaluate("window.__cb.clock().seek(2.0)");
+    await session.waitFor("document.querySelector('[data-captions-toggle]').hidden === false", 4000, 'poetic captions toggle available');
+    const captionsPressed = await session.evaluate("document.querySelector('[data-captions-toggle]').getAttribute('aria-pressed')");
+    if (captionsPressed !== 'true') await session.click('[data-captions-toggle]');
+    await session.waitFor("document.querySelector('[data-captions]').hidden === false", 4000, 'captions visible for Music coexistence');
+    await closePanel();
+    await delay(160);
+    await openMusicPanel();
+    await delay(220);
+    const musicCaptionCoexist = await session.evaluate(`(async () => {
+      document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} });
+      const layer = document.querySelector('[data-captions]');
+      const panel = document.querySelector('#cinema-music-panel');
+      const pr = panel.getBoundingClientRect();
+      const flower = await import('/js/scene/flower.js?v=18');
+      const b = flower.flowerLayoutFor(innerWidth, innerHeight);
+      const half = b.radius * 1.11;
+      const bloom = { left: b.cx - half, right: b.cx + half, top: b.cy - half, bottom: b.cy + half };
+      const selectors = [
+        '.cinema-captions__kind',
+        '[data-captions-prev]',
+        '[data-captions-next]',
+        '[data-captions-active] .cinema-captions__half--left',
+        '[data-captions-active] .cinema-captions__half--right',
+      ];
+      const rects = [];
+      for (const sel of selectors) {
+        const node = layer.querySelector(sel);
+        if (!node || node.hidden || node.offsetParent === null) continue;
+        const r = node.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        rects.push({ sel, left: +r.left.toFixed(1), right: +r.right.toFixed(1), top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1) });
+      }
+      const layerStyle = getComputedStyle(layer);
+      const activeLeftNode = layer.querySelector('[data-captions-active] .cinema-captions__half--left');
+      const activeRightNode = layer.querySelector('[data-captions-active] .cinema-captions__half--right');
+      const activeLeftStyle = getComputedStyle(activeLeftNode);
+      const activeRightStyle = getComputedStyle(activeRightNode);
+      return {
+        rootClass: document.querySelector('[data-cinema]').classList.contains('is-music-open'),
+        layerHidden: layer.hidden,
+        layerDisplay: layerStyle.display,
+        layerColumns: layerStyle.gridTemplateColumns,
+        layerJustify: layerStyle.justifyContent,
+        activeWrapHidden: layer.querySelector('[data-captions-active-wrap]').hidden,
+        activeLeft: layer.querySelector('[data-captions-active-left]').textContent,
+        activeRight: layer.querySelector('[data-captions-active-right]').textContent,
+        activeLeftAlign: activeLeftStyle.textAlign,
+        activeRightAlign: activeRightStyle.textAlign,
+        activeLeftColumn: activeLeftStyle.gridColumnStart,
+        activeRightColumn: activeRightStyle.gridColumnStart,
+        panel: { left: +pr.left.toFixed(1), right: +pr.right.toFixed(1), top: +pr.top.toFixed(1), bottom: +pr.bottom.toFixed(1) },
+        bloom: { left: +bloom.left.toFixed(1), right: +bloom.right.toFixed(1), top: +bloom.top.toFixed(1), bottom: +bloom.bottom.toFixed(1) },
+        rects,
+        viewport: { w: innerWidth, h: innerHeight },
+      };
+    })()`);
+    check(
+      'landscape captions reflow left and stay clear of the open Music panel and central bloom',
+      musicCaptionCoexist.rootClass &&
+        !musicCaptionCoexist.layerHidden &&
+        musicCaptionCoexist.layerDisplay !== 'none' &&
+        musicCaptionCoexist.layerColumns.trim().split(/\s+/).length === 1 &&
+        musicCaptionCoexist.layerJustify === 'start' &&
+        musicCaptionCoexist.activeWrapHidden === false &&
+        musicCaptionCoexist.activeLeft.length > 0 &&
+        musicCaptionCoexist.activeRight.length > 0 &&
+        musicCaptionCoexist.activeLeftAlign === 'left' &&
+        musicCaptionCoexist.activeRightAlign === 'left' &&
+        musicCaptionCoexist.activeLeftColumn === '1' &&
+        musicCaptionCoexist.activeRightColumn === '1' &&
+        musicCaptionCoexist.rects.some((r) => r.sel === '[data-captions-active] .cinema-captions__half--left') &&
+        musicCaptionCoexist.rects.some((r) => r.sel === '[data-captions-active] .cinema-captions__half--right') &&
+        musicCaptionCoexist.rects.every((r) => r.left >= -1 && r.right <= musicCaptionCoexist.panel.left - 1 && r.right <= musicCaptionCoexist.bloom.left + 1 && r.top >= -1 && r.bottom <= musicCaptionCoexist.viewport.h + 1),
+      JSON.stringify(musicCaptionCoexist),
+    );
+    await shot('captions-music-open-desktop.png');
+    await closeMusicPanel();
+    await openViewPanel();
+    if ((await session.evaluate("document.querySelector('[data-captions-toggle]').getAttribute('aria-pressed')")) === 'true') {
+      await session.click('[data-captions-toggle]');
+    }
+    await closePanel();
 
     /* Computed contrast for informational text and restore button visibility. */
     await openPanel();
@@ -2938,7 +4639,7 @@ async function main() {
       const lum = (c) => 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
       const surface = [18, 35, 76];
       const surfaceLum = lum({ r: surface[0], g: surface[1], b: surface[2] });
-      const selectors = ['.cinema-time--total', '.cinema-dock__scene', '.cinema-panel__label', '.cinema-scene__num', '.cinema-scene__time', '.cinema-music__hint', '.cinema-music__subnote', '.cinema-soundtrack__num', '.cinema-soundtrack__meta', '.cinema-music__readout', '.cinema-music__segment-control-label', '.cinema-reactive__sublabel'];
+      const selectors = ['.cinema-time--total', '.cinema-dock__scene', '.cinema-dock__control', '[data-action="toggle-speed"]', '.cinema-dock__control-value', '.cinema-panel__label', '.cinema-scene__num', '.cinema-scene__time', '.cinema-music__hint', '.cinema-music__subnote', '.cinema-soundtrack__num', '.cinema-soundtrack__meta', '.cinema-music__readout', '.cinema-music__segment-control-label', '.cinema-reactive__sublabel', '.cinema-visual-toggle', '.cinema-music-toggle', '.cinema-visual__badge', '.cinema-visual__description', '.cinema-visual__sublabel', '.cinema-visual__summary', '.cinema-visual__field-label', '.cinema-visual__value'];
       const samples = selectors.map((selector) => {
         const el = root.querySelector(selector);
         if (!el) return { selector, missing: true };
@@ -2995,21 +4696,23 @@ async function main() {
         el.click();
         return true;
       };
-      click('[data-action="toggle-panel"]');
-      await new Promise((resolve) => setTimeout(resolve, 160));
+      click('[data-action="toggle-music"]');
+      await new Promise((resolve) => setTimeout(resolve, 180));
       proto.getItem = function () { throw new Error('blocked getItem'); };
       proto.setItem = function () { throw new Error('blocked setItem'); };
       proto.removeItem = function () { throw new Error('blocked removeItem'); };
       let result = {};
       try {
-        click('[data-visual-preset="cosmic-dream"]');
-        await new Promise((resolve) => setTimeout(resolve, 120));
         click('[data-reactive-preset="expressive"]');
         await new Promise((resolve) => setTimeout(resolve, 100));
         if (document.querySelector('[data-reactive-toggle]').getAttribute('aria-pressed') === 'true') {
           click('[data-reactive-toggle]');
         }
         await new Promise((resolve) => setTimeout(resolve, 220));
+        click('[data-action="toggle-visual"]');
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        click('[data-visual-preset="cosmic-dream"]');
+        await new Promise((resolve) => setTimeout(resolve, 120));
         click('[data-action="visual-reset"]');
         await new Promise((resolve) => setTimeout(resolve, 180));
         result = {
@@ -3026,7 +4729,13 @@ async function main() {
         proto.setItem = original.setItem;
         proto.removeItem = original.removeItem;
       }
-      if (document.querySelector('#cinema-panel').hidden === false) click('[data-action="toggle-panel"]');
+      if (document.querySelector('#cinema-visual-panel').hidden === false) click('[data-action="toggle-visual"]');
+      if (document.querySelector('#cinema-music-panel').hidden === false) click('[data-action="toggle-music"]');
+      const openBottom = document.querySelector('#cinema-panel');
+      if (openBottom && openBottom.hidden === false) {
+        const mode = openBottom.dataset.panelMode || 'scenes';
+        click(mode === 'speed' ? '[data-action="toggle-speed"]' : mode === 'view' ? '[data-action="toggle-view"]' : '[data-action="toggle-panel"]');
+      }
       return {
         thrown,
         ...result,

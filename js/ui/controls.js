@@ -346,143 +346,28 @@ function interfaceTemplate() {
   ).join('');
 
   return `
-    <div class="cinema__main" data-cinema-main>
-      <div class="cinema-dock" role="group" aria-label="Cinematic playback controls">
-        <div class="cinema-timeline">
-          <span class="cinema-time" data-current-time>0:00</span>
-          <div class="cinema-timeline__track">
-            <span class="cinema-timeline__ticks" aria-hidden="true">${ticks}</span>
-            <input
-              type="range"
-              class="cinema-timeline__range"
-              data-timeline
-              min="0"
-              max="${TIMELINE_DURATION}"
-              step="0.01"
-              value="0"
-              aria-label="Timeline"
-              aria-valuetext="0:00 of ${formatTime(TIMELINE_DURATION)}"
-            >
-          </div>
-          <span class="cinema-time cinema-time--total">${formatTime(TIMELINE_DURATION)}</span>
-        </div>
-
-        <div class="cinema-dock__row">
-          <span class="cinema-dock__scene" data-scene-label>Cosmic Awakening</span>
-
-          <div class="cinema-transport" role="group" aria-label="Transport">
-            <button
-              type="button"
-              class="cinema-icon-btn"
-              data-action="restart"
-              aria-label="Restart from beginning"
-              title="Restart"
-            >${ICONS.restart}</button>
-            <button
-              type="button"
-              class="cinema-icon-btn"
-              data-action="prev"
-              aria-label="Previous scene"
-              title="Previous scene"
-            >${ICONS.prev}</button>
-            <button
-              type="button"
-              class="cinema-icon-btn cinema-play"
-              data-action="toggle-play"
-              aria-label="Pause"
-              title="Pause"
-            >
-              <span class="cinema-play__icon cinema-play__icon--pause">${ICONS.pause}</span>
-              <span class="cinema-play__icon cinema-play__icon--play">${ICONS.play}</span>
-            </button>
-            <button
-              type="button"
-              class="cinema-icon-btn"
-              data-action="next"
-              aria-label="Next scene"
-              title="Next scene"
-            >${ICONS.next}</button>
-          </div>
-
-          <button
-            type="button"
-            class="cinema-icon-btn cinema-panel-toggle"
-            data-action="toggle-panel"
-            aria-expanded="false"
-            aria-controls="cinema-panel"
-            aria-label="Show scenes and options"
-            title="Show scenes and options"
-          >${ICONS.chevron}</button>
-        </div>
-      </div>
+    <div class="cinema-visual-shell" data-visual-shell>
+      <button
+        type="button"
+        class="cinema-visual-toggle"
+        data-action="toggle-visual"
+        aria-expanded="false"
+        aria-controls="cinema-visual-panel"
+        aria-label="Show visual settings"
+        title="Show visual settings"
+      >
+        ${ICONS.visual}
+        <span class="cinema-visual-toggle__label">Visual settings</span>
+      </button>
 
       <section
-        class="cinema-panel"
-        id="cinema-panel"
-        data-panel
-        aria-label="Scenes and playback options"
+        class="cinema-visual-panel"
+        id="cinema-visual-panel"
+        data-visual-panel
+        aria-label="Visual settings"
         hidden
+        inert
       >
-        <p class="cinema-panel__note" data-reduced-note hidden>
-          Reduced motion is on — playback is paused on the final still.
-        </p>
-
-        <div class="cinema-panel__group">
-          <p class="cinema-panel__label" id="cinema-scenes-label">Scenes</p>
-          <div class="cinema-scenes" role="group" aria-labelledby="cinema-scenes-label">
-            ${scenes}
-          </div>
-        </div>
-
-        <div class="cinema-panel__row">
-          <div class="cinema-panel__group cinema-panel__group--speed">
-            <p class="cinema-panel__label" id="cinema-speed-label">Playback speed</p>
-            <div class="cinema-segmented" role="group" aria-labelledby="cinema-speed-label">
-              ${speeds}
-            </div>
-          </div>
-
-          <div class="cinema-panel__group cinema-panel__group--view">
-            <p class="cinema-panel__label" id="cinema-view-label">View</p>
-            <div class="cinema-view" role="group" aria-labelledby="cinema-view-label">
-              <button
-                type="button"
-                class="cinema-chip cinema-chip--captions"
-                data-action="toggle-captions"
-                data-captions-toggle
-                aria-pressed="false"
-                aria-label="Show captions"
-                aria-keyshortcuts="C"
-                title="Show captions (C)"
-                hidden
-              >
-                ${ICONS.captions}
-                <span>Captions</span>
-              </button>
-              <button
-                type="button"
-                class="cinema-chip"
-                data-action="fullscreen"
-                aria-pressed="false"
-                aria-label="Enter fullscreen"
-              >
-                <span class="cinema-chip__icon cinema-chip__icon--enter">${ICONS.fullscreen}</span>
-                <span class="cinema-chip__icon cinema-chip__icon--exit">${ICONS.exitFullscreen}</span>
-                <span data-fullscreen-label>Fullscreen</span>
-              </button>
-              <button
-                type="button"
-                class="cinema-chip"
-                data-action="hide-interface"
-                aria-label="Hide interface"
-              >
-                ${ICONS.hide}
-                <span>Hide interface</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
         <div
           class="cinema-visual"
           data-visual
@@ -540,7 +425,31 @@ function interfaceTemplate() {
             hidden
           ></p>
         </div>
+      </section>
+    </div>
 
+    <div class="cinema-music-shell" data-music-shell>
+      <button
+        type="button"
+        class="cinema-music-toggle"
+        data-action="toggle-music"
+        aria-expanded="false"
+        aria-controls="cinema-music-panel"
+        aria-label="Show music and audio reactive settings"
+        title="Show music and audio reactive settings"
+      >
+        ${ICONS.musicNote}
+        <span class="cinema-music-toggle__label">Music</span>
+      </button>
+
+      <section
+        class="cinema-music-panel"
+        id="cinema-music-panel"
+        data-music-panel
+        aria-label="Music and audio reactive settings"
+        hidden
+        inert
+      >
         <div
           class="cinema-reactive"
           data-reactive
@@ -956,6 +865,181 @@ function interfaceTemplate() {
       </section>
     </div>
 
+    <div class="cinema__main" data-cinema-main>
+      <div class="cinema-dock" role="group" aria-label="Cinematic controls">
+        <div class="cinema-dock__controls" role="group" aria-label="Primary controls">
+          <button
+            type="button"
+            class="cinema-dock__control"
+            data-action="toggle-panel"
+            data-panel-trigger="scenes"
+            aria-expanded="false"
+            aria-controls="cinema-panel"
+            aria-label="Scenes"
+            title="Scenes"
+          >
+            <span class="cinema-dock__control-label">Scenes</span>
+          </button>
+          <button
+            type="button"
+            class="cinema-dock__control cinema-dock__control--speed"
+            data-action="toggle-speed"
+            data-panel-trigger="speed"
+            aria-expanded="false"
+            aria-controls="cinema-panel"
+            aria-label="Playback speed"
+            title="Playback speed"
+          >
+            <span class="cinema-dock__control-label">Playback speed</span>
+            <span class="cinema-dock__control-value" data-speed-label>1×</span>
+          </button>
+          <button
+            type="button"
+            class="cinema-dock__control"
+            data-action="toggle-view"
+            data-panel-trigger="view"
+            aria-expanded="false"
+            aria-controls="cinema-panel"
+            aria-label="View"
+            title="View"
+          >
+            <span class="cinema-dock__control-label">View</span>
+          </button>
+        </div>
+      </div>
+
+      <section
+        class="cinema-panel"
+        id="cinema-panel"
+        data-panel
+        data-panel-mode="scenes"
+        aria-label="Scenes and transport"
+        hidden
+      >
+        <p class="cinema-panel__note" data-reduced-note hidden>
+          Reduced motion is on — playback is paused on the final still.
+        </p>
+
+        <div class="cinema-panel__section cinema-panel__section--scenes" data-panel-section="scenes">
+          <div class="cinema-dock__row">
+            <span class="cinema-dock__scene" data-scene-label>Cosmic Awakening</span>
+
+            <div class="cinema-transport" role="group" aria-label="Transport">
+              <button
+                type="button"
+                class="cinema-icon-btn"
+                data-action="restart"
+                aria-label="Restart from beginning"
+                title="Restart"
+              >${ICONS.restart}</button>
+              <button
+                type="button"
+                class="cinema-icon-btn"
+                data-action="prev"
+                aria-label="Previous scene"
+                title="Previous scene"
+              >${ICONS.prev}</button>
+              <button
+                type="button"
+                class="cinema-icon-btn cinema-play"
+                data-action="toggle-play"
+                aria-label="Pause"
+                title="Pause"
+              >
+                <span class="cinema-play__icon cinema-play__icon--pause">${ICONS.pause}</span>
+                <span class="cinema-play__icon cinema-play__icon--play">${ICONS.play}</span>
+              </button>
+              <button
+                type="button"
+                class="cinema-icon-btn"
+                data-action="next"
+                aria-label="Next scene"
+                title="Next scene"
+              >${ICONS.next}</button>
+            </div>
+          </div>
+
+          <div class="cinema-timeline">
+            <span class="cinema-time" data-current-time>0:00</span>
+            <div class="cinema-timeline__track">
+              <span class="cinema-timeline__ticks" aria-hidden="true">${ticks}</span>
+              <input
+                type="range"
+                class="cinema-timeline__range"
+                data-timeline
+                min="0"
+                max="${TIMELINE_DURATION}"
+                step="0.01"
+                value="0"
+                aria-label="Timeline"
+                aria-valuetext="0:00 of ${formatTime(TIMELINE_DURATION)}"
+              >
+            </div>
+            <span class="cinema-time cinema-time--total">${formatTime(TIMELINE_DURATION)}</span>
+          </div>
+
+          <div class="cinema-panel__group">
+            <p class="cinema-panel__label" id="cinema-scenes-label">Scenes</p>
+            <div class="cinema-scenes" role="group" aria-labelledby="cinema-scenes-label">
+              ${scenes}
+            </div>
+          </div>
+        </div>
+
+        <div class="cinema-panel__section cinema-panel__section--speed" data-panel-section="speed" hidden>
+          <div class="cinema-panel__group cinema-panel__group--speed">
+            <p class="cinema-panel__label" id="cinema-speed-label">Playback speed</p>
+            <div class="cinema-segmented" role="group" aria-labelledby="cinema-speed-label">
+              ${speeds}
+            </div>
+          </div>
+        </div>
+
+        <div class="cinema-panel__section cinema-panel__section--view" data-panel-section="view" hidden>
+          <div class="cinema-panel__group cinema-panel__group--view">
+            <p class="cinema-panel__label" id="cinema-view-label">View</p>
+            <div class="cinema-view" role="group" aria-labelledby="cinema-view-label">
+              <button
+                type="button"
+                class="cinema-chip cinema-chip--captions"
+                data-action="toggle-captions"
+                data-captions-toggle
+                aria-pressed="false"
+                aria-label="Show captions"
+                aria-keyshortcuts="C"
+                title="Show captions (C)"
+                hidden
+              >
+                ${ICONS.captions}
+                <span>Captions</span>
+              </button>
+              <button
+                type="button"
+                class="cinema-chip"
+                data-action="fullscreen"
+                aria-pressed="false"
+                aria-label="Enter fullscreen"
+              >
+                <span class="cinema-chip__icon cinema-chip__icon--enter">${ICONS.fullscreen}</span>
+                <span class="cinema-chip__icon cinema-chip__icon--exit">${ICONS.exitFullscreen}</span>
+                <span data-fullscreen-label>Fullscreen</span>
+              </button>
+              <button
+                type="button"
+                class="cinema-chip"
+                data-action="hide-interface"
+                aria-label="Hide interface"
+              >
+                ${ICONS.hide}
+                <span>Hide interface</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </div>
+
     <div
       class="cinema-captions"
       data-captions
@@ -1019,6 +1103,11 @@ export function createCinematicInterface({
     main: root.querySelector('[data-cinema-main]'),
     panel: root.querySelector('[data-panel]'),
     panelToggle: root.querySelector('[data-action="toggle-panel"]'),
+    speedToggle: root.querySelector('[data-action="toggle-speed"]'),
+    viewToggle: root.querySelector('[data-action="toggle-view"]'),
+    panelTriggers: [...root.querySelectorAll('[data-panel-trigger]')],
+    panelSections: [...root.querySelectorAll('[data-panel-section]')],
+    speedLabel: root.querySelector('[data-speed-label]'),
     restart: root.querySelector('[data-action="restart"]'),
     prev: root.querySelector('[data-action="prev"]'),
     next: root.querySelector('[data-action="next"]'),
@@ -1027,6 +1116,9 @@ export function createCinematicInterface({
     currentTime: root.querySelector('[data-current-time]'),
     sceneLabel: root.querySelector('[data-scene-label]'),
     reducedNote: root.querySelector('[data-reduced-note]'),
+    visualShell: root.querySelector('[data-visual-shell]'),
+    visualToggle: root.querySelector('[data-action="toggle-visual"]'),
+    visualPanel: root.querySelector('[data-visual-panel]'),
     visual: root.querySelector('[data-visual]'),
     visualActive: root.querySelector('[data-visual-active]'),
     visualDescription: root.querySelector('[data-visual-description]'),
@@ -1037,6 +1129,9 @@ export function createCinematicInterface({
     visualRestore: root.querySelector('[data-action="visual-restore"]'),
     visualReset: root.querySelector('[data-action="visual-reset"]'),
     visualStatus: root.querySelector('[data-visual-status]'),
+    musicShell: root.querySelector('[data-music-shell]'),
+    musicPanelToggle: root.querySelector('[data-action="toggle-music"]'),
+    musicPanel: root.querySelector('[data-music-panel]'),
     reactive: root.querySelector('[data-reactive]'),
     reactiveToggle: root.querySelector('[data-reactive-toggle]'),
     reactiveToggleLabel: root.querySelector('[data-reactive-toggle-label]'),
@@ -1134,7 +1229,10 @@ export function createCinematicInterface({
 
   let reduceMotion = motionPreference.matches;
   let panelOpen = false;
+  let visualPanelOpen = false;
   let concealed = false;
+  let musicPanelOpen = false;
+  let panelMode = 'scenes';
   let scrubbing = false;
   let resumeAfterScrub = false;
   let lastActiveScene = -1;
@@ -2284,19 +2382,192 @@ export function createCinematicInterface({
     return fullscreenElement() === host;
   }
 
-  function setPanelOpen(open) {
+  function panelTriggerForMode(mode) {
+    if (mode === 'speed') return els.speedToggle || els.panelToggle;
+    if (mode === 'view') return els.viewToggle || els.panelToggle;
+    return els.panelToggle;
+  }
+
+  function setPanelMode(mode) {
+    panelMode = mode === 'speed' || mode === 'view' ? mode : 'scenes';
+    if (els.panel) {
+      els.panel.dataset.panelMode = panelMode;
+      els.panel.setAttribute(
+        'aria-label',
+        panelMode === 'speed'
+          ? 'Playback speed'
+          : panelMode === 'view'
+            ? 'View options'
+            : 'Scenes and transport',
+      );
+    }
+    root.dataset.panelMode = panelMode;
+    for (const section of els.panelSections) {
+      section.hidden = section.dataset.panelSection !== panelMode;
+    }
+    for (const trigger of els.panelTriggers) {
+      trigger.setAttribute(
+        'aria-expanded',
+        String(panelOpen && trigger.dataset.panelTrigger === panelMode),
+      );
+    }
+  }
+
+  function setPanelOpen(open, { restoreFocus = true } = {}) {
     const nextOpen = Boolean(open);
-    if (nextOpen === false && panelOpen && els.panel.contains(document.activeElement)) {
-      els.panelToggle.focus({ preventScroll: true });
+    const trigger = panelTriggerForMode(panelMode);
+    if (nextOpen && visualPanelOpen) {
+      if (els.visualPanel && els.visualPanel.contains(document.activeElement)) {
+        if (trigger === els.panelToggle) {
+          els.panelToggle.focus({ preventScroll: true });
+        } else {
+          trigger.focus({ preventScroll: true });
+        }
+      }
+      setVisualPanelOpen(false, { restoreFocus: false });
+    }
+    if (nextOpen && musicPanelOpen) {
+      if (els.musicPanel && els.musicPanel.contains(document.activeElement)) {
+        if (trigger === els.panelToggle) {
+          els.panelToggle.focus({ preventScroll: true });
+        } else {
+          trigger.focus({ preventScroll: true });
+        }
+      }
+      setMusicPanelOpen(false, { restoreFocus: false });
+    }
+    if (
+      nextOpen === false &&
+      restoreFocus &&
+      panelOpen &&
+      els.panel.contains(document.activeElement)
+    ) {
+      if (trigger === els.panelToggle) {
+        els.panelToggle.focus({ preventScroll: true });
+      } else {
+        trigger.focus({ preventScroll: true });
+      }
     }
     panelOpen = nextOpen;
     els.panel.hidden = !panelOpen;
     root.classList.toggle('is-panel-open', panelOpen);
-    els.panelToggle.setAttribute('aria-expanded', String(panelOpen));
-    const label = panelOpen ? 'Hide scenes and options' : 'Show scenes and options';
-    els.panelToggle.setAttribute('aria-label', label);
-    els.panelToggle.title = label;
-    if (panelOpen && lastMusicSnapshot && lastMusicSnapshot.segmentEditable) {
+    for (const item of els.panelTriggers) {
+      item.setAttribute(
+        'aria-expanded',
+        String(panelOpen && item.dataset.panelTrigger === panelMode),
+      );
+    }
+  }
+
+  function togglePanelMode(mode) {
+    const nextMode = mode === 'speed' || mode === 'view' ? mode : 'scenes';
+    if (panelOpen && panelMode === nextMode) {
+      setPanelOpen(false);
+      return;
+    }
+    if (panelOpen && els.panel && els.panel.contains(document.activeElement)) {
+      const trigger = panelTriggerForMode(nextMode);
+      if (trigger) trigger.focus({ preventScroll: true });
+    }
+    setPanelMode(nextMode);
+    setPanelOpen(true);
+  }
+
+  function setVisualPanelOpen(open, { restoreFocus = true } = {}) {
+    const nextOpen = Boolean(open);
+    if (nextOpen && panelOpen) {
+      if (els.panel && els.panel.contains(document.activeElement)) {
+        els.visualToggle.focus({ preventScroll: true });
+      }
+      setPanelOpen(false, { restoreFocus: false });
+    }
+    if (nextOpen && musicPanelOpen) {
+      if (els.musicPanel && els.musicPanel.contains(document.activeElement)) {
+        els.visualToggle.focus({ preventScroll: true });
+      }
+      setMusicPanelOpen(false, { restoreFocus: false });
+    }
+    if (
+      nextOpen === false &&
+      restoreFocus &&
+      visualPanelOpen &&
+      els.visualPanel &&
+      els.visualPanel.contains(document.activeElement)
+    ) {
+      els.visualToggle.focus({ preventScroll: true });
+    }
+    visualPanelOpen = nextOpen;
+    if (els.visualPanel) {
+      els.visualPanel.hidden = !visualPanelOpen;
+      if (visualPanelOpen) {
+        els.visualPanel.removeAttribute('inert');
+        els.visualPanel.removeAttribute('aria-hidden');
+      } else {
+        els.visualPanel.setAttribute('inert', '');
+        els.visualPanel.setAttribute('aria-hidden', 'true');
+      }
+    }
+    if (els.visualShell) {
+      els.visualShell.classList.toggle('is-open', visualPanelOpen);
+    }
+    root.classList.toggle('is-visual-open', visualPanelOpen);
+    if (els.visualToggle) {
+      els.visualToggle.setAttribute('aria-expanded', String(visualPanelOpen));
+      const label = visualPanelOpen
+        ? 'Hide visual settings'
+        : 'Show visual settings';
+      els.visualToggle.setAttribute('aria-label', label);
+      els.visualToggle.title = label;
+    }
+  }
+
+  function setMusicPanelOpen(open, { restoreFocus = true } = {}) {
+    const nextOpen = Boolean(open);
+    if (nextOpen && panelOpen) {
+      if (els.panel && els.panel.contains(document.activeElement)) {
+        els.musicPanelToggle.focus({ preventScroll: true });
+      }
+      setPanelOpen(false, { restoreFocus: false });
+    }
+    if (nextOpen && visualPanelOpen) {
+      if (els.visualPanel && els.visualPanel.contains(document.activeElement)) {
+        els.musicPanelToggle.focus({ preventScroll: true });
+      }
+      setVisualPanelOpen(false, { restoreFocus: false });
+    }
+    if (
+      nextOpen === false &&
+      restoreFocus &&
+      musicPanelOpen &&
+      els.musicPanel &&
+      els.musicPanel.contains(document.activeElement)
+    ) {
+      els.musicPanelToggle.focus({ preventScroll: true });
+    }
+    musicPanelOpen = nextOpen;
+    if (els.musicPanel) {
+      els.musicPanel.hidden = !musicPanelOpen;
+      if (musicPanelOpen) {
+        els.musicPanel.removeAttribute('inert');
+        els.musicPanel.removeAttribute('aria-hidden');
+      } else {
+        els.musicPanel.setAttribute('inert', '');
+        els.musicPanel.setAttribute('aria-hidden', 'true');
+      }
+    }
+    if (els.musicShell) {
+      els.musicShell.classList.toggle('is-open', musicPanelOpen);
+    }
+    root.classList.toggle('is-music-open', musicPanelOpen);
+    if (els.musicPanelToggle) {
+      els.musicPanelToggle.setAttribute('aria-expanded', String(musicPanelOpen));
+      const label = musicPanelOpen
+        ? 'Hide music and audio reactive settings'
+        : 'Show music and audio reactive settings';
+      els.musicPanelToggle.setAttribute('aria-label', label);
+      els.musicPanelToggle.title = label;
+    }
+    if (musicPanelOpen && lastMusicSnapshot && lastMusicSnapshot.segmentEditable) {
       window.requestAnimationFrame(() => {
         if (lastMusicSnapshot) drawWaveform(lastMusicSnapshot);
       });
@@ -2311,12 +2582,30 @@ export function createCinematicInterface({
 
     if (concealed) {
       setPanelOpen(false);
+      setVisualPanelOpen(false);
+      setMusicPanelOpen(false);
       els.main.setAttribute('inert', '');
       els.main.setAttribute('aria-hidden', 'true');
+      if (els.visualShell) {
+        els.visualShell.setAttribute('inert', '');
+        els.visualShell.setAttribute('aria-hidden', 'true');
+      }
+      if (els.musicShell) {
+        els.musicShell.setAttribute('inert', '');
+        els.musicShell.setAttribute('aria-hidden', 'true');
+      }
       els.restore.focus({ preventScroll: true });
     } else {
       els.main.removeAttribute('inert');
       els.main.removeAttribute('aria-hidden');
+      if (els.visualShell) {
+        els.visualShell.removeAttribute('inert');
+        els.visualShell.removeAttribute('aria-hidden');
+      }
+      if (els.musicShell) {
+        els.musicShell.removeAttribute('inert');
+        els.musicShell.removeAttribute('aria-hidden');
+      }
       els.panelToggle.focus({ preventScroll: true });
     }
     sync(true);
@@ -2990,6 +3279,12 @@ export function createCinematicInterface({
       for (const button of els.speeds) {
         button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
       }
+      if (els.speedLabel) els.speedLabel.textContent = `${state.speed}×`;
+      if (els.speedToggle) {
+        const speedLabel = `Playback speed, ${state.speed}×`;
+        els.speedToggle.setAttribute('aria-label', speedLabel);
+        els.speedToggle.title = speedLabel;
+      }
     }
 
     if (!scrubbing) {
@@ -3026,10 +3321,19 @@ export function createCinematicInterface({
       if (concealed) {
         event.preventDefault();
         setConcealed(false);
+      } else if (visualPanelOpen) {
+        event.preventDefault();
+        setVisualPanelOpen(false);
+        els.visualToggle.focus({ preventScroll: true });
+      } else if (musicPanelOpen) {
+        event.preventDefault();
+        setMusicPanelOpen(false);
+        els.musicPanelToggle.focus({ preventScroll: true });
       } else if (panelOpen) {
         event.preventDefault();
+        const trigger = panelTriggerForMode(panelMode);
         setPanelOpen(false);
-        els.panelToggle.focus({ preventScroll: true });
+        if (trigger) trigger.focus({ preventScroll: true });
       }
       return;
     }
@@ -3107,8 +3411,32 @@ export function createCinematicInterface({
   });
 
   els.panelToggle.addEventListener('click', () => {
-    setPanelOpen(!panelOpen);
+    togglePanelMode('scenes');
   });
+
+  if (els.speedToggle) {
+    els.speedToggle.addEventListener('click', () => {
+      togglePanelMode('speed');
+    });
+  }
+
+  if (els.viewToggle) {
+    els.viewToggle.addEventListener('click', () => {
+      togglePanelMode('view');
+    });
+  }
+
+  if (els.visualToggle) {
+    els.visualToggle.addEventListener('click', () => {
+      setVisualPanelOpen(!visualPanelOpen);
+    });
+  }
+
+  if (els.musicPanelToggle) {
+    els.musicPanelToggle.addEventListener('click', () => {
+      setMusicPanelOpen(!musicPanelOpen);
+    });
+  }
 
   for (const button of els.scenes) {
     button.addEventListener('click', () => {
@@ -3583,7 +3911,10 @@ export function createCinematicInterface({
   syncSavedVisualState();
   adoptVisualFromClock(true);
   updateFullscreenButton();
+  setPanelMode(panelMode);
   setPanelOpen(false);
+  setVisualPanelOpen(false);
+  setMusicPanelOpen(false);
 
   const tick = () => {
     pollVisualSettings();
@@ -3595,6 +3926,8 @@ export function createCinematicInterface({
 
   return {
     closePanel: () => setPanelOpen(false),
+    closeVisualPanel: () => setVisualPanelOpen(false),
+    closeMusicPanel: () => setMusicPanelOpen(false),
     hide: () => setConcealed(true),
     restore: () => setConcealed(false),
     getAudioReactiveSettings: () => reactiveSettings,

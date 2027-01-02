@@ -69,6 +69,8 @@ test('coarse pointers receive 44px controls and sliders without shrinking deskto
   assert.ok(coarseStart > 0, 'coarse-pointer media query exists');
   const coarseBlock = css.slice(coarseStart, css.indexOf('@media (max-width: 680px) and (pointer: coarse)'));
   assert.match(coarseBlock, /min-height:\s*44px/);
+  assert.match(coarseBlock, /\.cinema-speed\s*\{[^}]*min-width:\s*44px/s);
+  assert.match(coarseBlock, /\.cinema-lyric-line__btn\s*\{[^}]*min-width:\s*44px/s);
   assert.match(coarseBlock, /\.cinema-music__range\s*\{[^}]*height:\s*44px/s);
   assert.match(coarseBlock, /\.cinema-timeline__range\s*\{[^}]*height:\s*44px/s);
   assert.match(coarseBlock, /font-size:\s*16px/);

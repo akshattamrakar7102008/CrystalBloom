@@ -989,8 +989,8 @@ test('reactive controls live inside the expandable panel with accessible state a
   const scene = read('js/scene/cosmic-scene.js');
   const html = read('index.html');
 
-  assert.match(html, /css\/controls\.css\?v=21/);
-  assert.match(html, /js\/main\.js\?v=32/);
+  assert.match(html, /css\/controls\.css\?v=27/);
+  assert.match(html, /js\/main\.js\?v=36/);
   assert.match(controls, /reactive-settings\.js\?v=3/);
   assert.match(controls, /loadReactiveSettings\(\)/);
   assert.match(controls, /saveReactiveSettings\(/);
